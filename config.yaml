@@ -23,7 +23,7 @@ limits:   # per-plan limits (AI scores, letters, applications) are under plans: 
 extension:
   chrome_store_url: ""
   edge_store_url: ""
-  ids: []
+  ids: [mfoegahknfcgffmlpmbdhbhnajafjfbl]   # Chrome Web Store ID; add chrome_store_url after approval
 
 # "CV Review community" — build it when either number is reached (shown in Admin -> Overview)
 cv_review_trigger: {interested: 150, active: 500}   # "yes" answers, active users in the last 30 days
