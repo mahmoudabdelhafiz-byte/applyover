@@ -13,11 +13,15 @@ async function me(s) {
 
 function connectView(s, error) {
   document.getElementById('who').textContent = '';
-  root.innerHTML = `<p class="muted">Connect to your ApplyOver account. In the dashboard open <b>Settings & privacy → Browser extension</b> and create a connection code.</p>
+  root.innerHTML = `<p>Connect the extension to your ApplyOver account.</p>
+    <button id="site">Open ApplyOver and connect</button>
+    <p class="muted">Sign in, then click <b>Connect extension</b>. That's it.</p>
+    <details><summary class="muted" style="cursor:pointer">Use a connection code instead</summary>
     <label class="muted">ApplyOver address</label><input id="server" placeholder="https://applyover.com" value="${esc(s.server || 'https://applyover.com')}">
     <label class="muted">Connection code</label><input id="token" placeholder="asx_…">
-    <button id="go">Connect</button><div id="msg"></div>`;
+    <button id="go" class="g">Connect with code</button></details><div id="msg"></div>`;
   if (error) say(error, true);
+  document.getElementById('site').onclick = () => chrome.tabs.create({url: 'https://applyover.com/app#settings'});
   document.getElementById('go').onclick = async () => {
     const server = document.getElementById('server').value.trim().replace(/\/+$/, ''), token = document.getElementById('token').value.trim();
     try {
@@ -63,3 +67,6 @@ async function render() {
   } catch {}
 }
 render();
+
+// refresh when the website connects us while the popup is open
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.token) render(); });

@@ -1,6 +1,7 @@
 """Command-line tasks (cron on the VPS or cPanel).
 
     python cli.py check              # test the server setup (run once after uploading)
+    python cli.py build-extension    # zip the extension for the Chrome Web Store and the dashboard download
     python cli.py search             # fetch the shared job pool for all active users   (daily)
     python cli.py match              # create per-user matches from new pool jobs        (after search)
     python cli.py score              # score new matches: as a half-price Gemini batch when possible   (nightly)
@@ -21,7 +22,7 @@ import sys
 from pathlib import Path
 
 from app import db, pipeline
-from app.settings import DATA_DIR
+from app.settings import DATA_DIR, ROOT
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                     handlers=[logging.FileHandler(DATA_DIR / "cron.log"), logging.StreamHandler()])
@@ -84,6 +85,20 @@ def create_admin(email: str) -> None:
 def main(argv: list[str]) -> None:
     cmd = argv[1] if len(argv) > 1 else "all"
     db.init_db()
+    if cmd == "build-extension":
+        import json as _j
+        import zipfile
+        src = ROOT / "extension"
+        ver = _j.loads((src / "manifest.json").read_text())["version"]
+        outs = [ROOT / "app" / "static" / "applyover-extension.zip", ROOT / "deploy" / "chrome-web-store" / f"applyover-extension-{ver}.zip"]
+        for out in outs:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                for f in sorted(src.rglob("*")):
+                    if f.is_file() and not f.name.startswith("."):
+                        z.write(f, f.relative_to(src).as_posix())  # manifest.json at the zip root, as the store requires
+            print(f"built {out.relative_to(ROOT)}")
+        return
     if cmd == "check":
         from app import check
         sys.exit(check.run())

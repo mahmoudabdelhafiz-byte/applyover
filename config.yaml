@@ -17,6 +17,14 @@ limits:   # per-plan limits (AI scores, letters, applications) are under plans: 
   cv_uploads_per_day: 5
   score_batch_per_user: 15
 
+# Browser extension. After publishing, paste the store links and the extension IDs here (the ID is in the store URL,
+# e.g. https://chromewebstore.google.com/detail/applyover/<ID>). The dashboard then shows "Add to Chrome" and a
+# one-click "Connect" button. Add the ID of an unpacked/dev install too if you test with one. EXTENSION_IDS in .env also works.
+extension:
+  chrome_store_url: ""
+  edge_store_url: ""
+  ids: []
+
 # "CV Review community" — build it when either number is reached (shown in Admin -> Overview)
 cv_review_trigger: {interested: 150, active: 500}   # "yes" answers, active users in the last 30 days
 

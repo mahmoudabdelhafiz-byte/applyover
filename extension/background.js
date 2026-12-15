@@ -198,3 +198,30 @@ chrome.alarms.onAlarm.addListener(async a => {
   const c = await cfg();
   if (c.server && c.token && c.auto) processQueue();
 });
+
+
+// ---------------------------------------------------------------- one-click connect from applyover.com
+// Only pages listed in manifest "externally_connectable" (https://applyover.com) can send these messages.
+// The server address is taken from the sender's origin, never from the message, so another site can't redirect it.
+const TRUSTED = ['https://applyover.com'];
+chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+  const origin = sender.origin || (sender.url ? new URL(sender.url).origin : '');
+  if (!TRUSTED.includes(origin) || !msg || typeof msg !== 'object') { reply({error: 'not allowed'}); return; }
+  (async () => {
+    const c = await chrome.storage.local.get(['server', 'token']);
+    if (msg.type === 'ping') return reply({installed: true, version: chrome.runtime.getManifest().version,
+                                           connected: !!(c.token && c.server === origin)});
+    if (msg.type === 'connect' && typeof msg.token === 'string' && /^asx_[A-Za-z0-9_-]{10,}$/.test(msg.token)) {
+      await chrome.storage.local.set({server: origin, token: msg.token, auto: true});
+      return reply({ok: true});
+    }
+    if (msg.type === 'disconnect') { await chrome.storage.local.remove(['token']); return reply({ok: true}); }
+    reply({error: 'unknown message'});
+  })();
+  return true; // keep the channel open for the async reply
+});
+
+// After installing from the store, open the dashboard so the user can click "Connect"
+chrome.runtime.onInstalled.addListener(d => {
+  if (d.reason === 'install') chrome.tabs.create({url: 'https://applyover.com/app?ext=installed#settings'});
+});

@@ -390,13 +390,14 @@ async function renderSettings(){
   const {items} = await api('/api/consents/texts');
   const c = ME.consents;
   $('#view').innerHTML = `
-  <div class="card"><h3>🧩 Browser extension</h3>
+  <div class="card" id="extCard"><h3>🧩 Browser extension</h3>
     <p class="muted small">The free ApplyOver extension fills and submits the applications you approve, right in your own Chrome or Edge.</p>
-    <ol class="small"><li><a href="/static/applyover-extension.zip">Download the extension</a> and unzip it.</li>
-      <li>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and pick the unzipped folder.</li>
-      <li>Click <b>Create connection code</b> below and paste it into the extension.</li></ol>
-    <div class="row"><button onclick="newToken()">Create connection code</button><code id="tok" style="font-size:13px"></code></div>
-    <p class="small muted">Creating a new code disconnects any extension using the old one.</p></div>
+    <div id="extBox"><span class="small muted">Checking this browser…</span></div>
+    <details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">Connect with a code instead</summary>
+      <ol class="small">${ME.extension.chrome_store_url ? '' : `<li><a href="${ME.extension.zip}">Download the extension</a>, unzip it, open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and pick the folder.</li>`}
+        <li>Click <b>Create connection code</b> and paste it into the extension.</li></ol>
+      <div class="row"><button class="ghost" onclick="newToken()">Create connection code</button><code id="tok" style="font-size:13px"></code></div>
+      <p class="small muted">A new code disconnects any extension using the old one.</p></details></div>
 
   <div class="card"><h3>🔐 Privacy choices</h3>
     <label class="consent" style="font-weight:400;color:var(--text);font-size:14px"><input type="checkbox" checked disabled><div><b>Required:</b> ${esc(items.service.en)}<div class="ar">${esc(items.service.ar)}</div>
@@ -420,7 +421,46 @@ async function renderSettings(){
     <div class="row" style="margin-top:16px"><a class="btn ghost" href="/api/me/export">⬇ Download all my data</a>
       <button class="bad" onclick="deleteAccount()">Delete my account</button></div>
     <p class="small muted">Deleting removes your account, CV, profile, applications history and consent records permanently.</p></div>`;
+  renderExt();
 }
+// ---------------------------------------------------------------- extension: detect, install, one-click connect
+function extSend(id, msg){
+  return new Promise(res => {
+    const t = setTimeout(() => res(null), 1500);
+    try { chrome.runtime.sendMessage(id, msg, r => { void chrome.runtime.lastError; clearTimeout(t); res(r || null) }) }
+    catch { clearTimeout(t); res(null) }
+  });
+}
+async function extDetect(){
+  if (!(window.chrome && chrome.runtime && chrome.runtime.sendMessage)) return null;
+  for (const id of (ME.extension.ids || [])) { const r = await extSend(id, {type: 'ping'}); if (r && r.installed) return {id, ...r}; }
+  return null;
+}
+async function renderExt(){
+  const box = $('#extBox'); if (!box) return;
+  const x = await extDetect(), E = ME.extension;
+  if (x && x.connected && ME.extension_connected) {
+    box.innerHTML = `<div class="row"><span style="flex:1">✅ <b>Connected</b> in this browser (version ${esc(x.version)}). Approved jobs are applied automatically while the browser is open.</span>
+      <button class="ghost small" onclick="extDisconnect('${x.id}')">Disconnect</button></div>`;
+  } else if (x) {
+    box.innerHTML = `<div class="row"><span style="flex:1">The extension is installed. One click to link it to your account:</span>
+      <button onclick="extConnect('${x.id}')">Connect extension</button></div>`;
+  } else if (E.chrome_store_url) {
+    box.innerHTML = `<div class="row"><a class="btn" href="${esc(E.chrome_store_url)}" target="_blank" rel="noopener">Add to Chrome, it's free</a>
+      ${E.edge_store_url ? `<a class="btn ghost" href="${esc(E.edge_store_url)}" target="_blank" rel="noopener">Get it for Edge</a>` : ''}</div>
+      <p class="small muted">After installing, come back to this page and click <b>Connect extension</b>. <a href="#" onclick="renderExt();return false">Check again</a></p>`;
+  } else {
+    box.innerHTML = `<p class="small">The extension isn't in the Chrome Web Store yet. Use <b>Connect with a code instead</b> below.</p>`;
+  }
+}
+const extConnect = id => guarded(async () => {
+  const {token} = await post('/api/me/ext-token');
+  const r = await extSend(id, {type: 'connect', token});
+  if (!r || !r.ok) throw new Error('The extension did not answer. Reload this page and try again.');
+  toast('Extension connected ✔'); await loadMe(); renderExt();
+});
+const extDisconnect = id => guarded(async () => { await extSend(id, {type: 'disconnect'}); await del('/api/me/ext-token'); toast('Disconnected'); await loadMe(); renderExt() });
+
 const newToken = () => guarded(async () => { const {token} = await post('/api/me/ext-token');
   $('#tok').textContent = token; navigator.clipboard?.writeText(token); toast('Copied — paste it into the extension'); loadMe() });
 const saveConsent = (purpose, val) => guarded(async () => { ME.consents = await put('/api/me/consents', {[purpose]: val}); toast('Saved') });
@@ -441,6 +481,7 @@ async function refreshAll(){ await loadStats(); if (!['profile','settings','skil
 (async () => {
   await loadMe();
   if (!ME.has_cv) tab = 'profile';
+  if (location.hash === '#settings' || new URLSearchParams(location.search).get('ext')) tab = 'settings';
   if (new URLSearchParams(location.search).get('welcome')) toast('Welcome! Start by uploading your CV.');
   renderTabs(); await loadStats(); render(); renderAd('dashboard_banner', $('#adBanner'));
   setInterval(() => { loadStats(); if (['queue'].includes(tab) && !$('#drawer').classList.contains('open')) render() }, 10000);

@@ -87,18 +87,13 @@ hundred daily active users. The same folder moves as-is (section 1 above); copy 
 
 ## 3. The browser extension
 
-Users download it from **Settings & privacy → Browser extension** (`/static/applyover-extension.zip`). They load it unpacked in Chrome or Edge, then paste a connection code.
-
-- **Approved jobs:** it fills and submits them automatically every minute.
-  - Greenhouse, Lever, Ashby and Workable forms are submitted by the extension.
-  - LinkedIn Easy Apply is filled step by step, and the user clicks the final Submit.
-  - Other sites are filled and left for the user to finish.
-- **✍️ Fill this page:** fills any application form the user has open.
-- **⭐ Save this job:** saves any job page (LinkedIn, Bayt, GulfTalent, company sites) to the dashboard, with a cover letter ready to use.
-- **Ads:** shows an `extension_popup` Barmageyat ad.
-
-**Chrome Web Store:** publishing removes the "developer mode" step for users. It needs a one-time developer account fee, and Google reviews extensions that request access to all sites, so explain in the listing that the extension fills job application forms on any careers site. The source is in `extension/`. After editing it, rebuild the zip:
-`cd extension && zip -r ../app/static/applyover-extension.zip .`
+**Publish it once in the Chrome Web Store** (and Edge Add-ons): everything you need is in `deploy/chrome-web-store/`
+(listing text, permission justifications, privacy answers, 3 screenshots, promo tile). Build the upload zip with
+`python cli.py build-extension` (it also refreshes the dashboard download). After approval, put the store link and the
+extension ID in `config.yaml` → `extension:`; the dashboard then shows **Add to Chrome**, and after installing, a
+one-click **Connect extension** button (the site hands the extension a fresh connection code; only
+https://applyover.com can talk to it). Until then, users can still load the zip unpacked and paste a connection code
+("Connect with a code instead").
 
 ## 4. Admin panel (`/admin`)
 

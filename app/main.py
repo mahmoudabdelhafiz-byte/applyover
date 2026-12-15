@@ -425,6 +425,13 @@ def reset(body: Reset):
 
 
 # ================================================================== me
+def _extension_info() -> dict:
+    x = load_config().get("extension") or {}
+    ids = [i.strip() for i in (list(x.get("ids") or []) + env("EXTENSION_IDS").split(",")) if i and i.strip()]
+    return {"chrome_store_url": x.get("chrome_store_url") or "", "edge_store_url": x.get("edge_store_url") or "",
+            "ids": list(dict.fromkeys(ids)), "zip": "/static/applyover-extension.zip"}
+
+
 def me_payload(u: dict) -> dict:
     prof = db.get_profile(u["id"])
     client = client_for(u)
@@ -436,6 +443,7 @@ def me_payload(u: dict) -> dict:
         "ai_configured": bool(client.base_url and client.model),
         "ai_left_today": client.remaining if isinstance(client, QuotaLLM) else None,
         "extension_connected": bool(u.get("ext_token_hash")),
+        "extension": _extension_info(),
         "has_preferences": db.get_preferences(u["id"]) is not None,
         "plan": _plan_name(u),
         "limits": load_config()["limits"],
@@ -552,6 +560,12 @@ def new_ext_token(u: dict = Depends(require_user)):
     tok = "asx_" + new_token(24)
     db.update_user(u["id"], ext_token_hash=sha(tok))
     return {"token": tok}
+
+
+@app.delete("/api/me/ext-token")
+def revoke_ext_token(u: dict = Depends(require_user)):
+    db.update_user(u["id"], ext_token_hash=None)
+    return {"ok": True}
 
 
 class PasswordChange(BaseModel):

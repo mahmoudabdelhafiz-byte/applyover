@@ -2,12 +2,39 @@
   "manifest_version": 3,
   "name": "ApplyOver — AI job applications",
   "short_name": "ApplyOver",
-  "version": "1.0.0",
-  "description": "Fills and submits the job applications you approve in ApplyOver. Save any job page to your ApplyOver dashboard.",
-  "permissions": ["storage", "alarms", "tabs", "scripting", "activeTab"],
-  "host_permissions": ["<all_urls>"],
-  "background": {"service_worker": "background.js"},
-  "action": {"default_popup": "popup.html", "default_title": "ApplyOver",
-             "default_icon": {"16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png"}},
-  "icons": {"16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png"}
+  "version": "1.1.0",
+  "description": "Applies to the jobs you approve in ApplyOver: fills application forms with your CV and a tailored cover letter.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ApplyOver",
+    "default_icon": {
+      "16": "icons/16.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "homepage_url": "https://applyover.com",
+  "externally_connectable": {
+    "matches": [
+      "https://applyover.com/*"
+    ]
+  }
 }

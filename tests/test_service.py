@@ -232,3 +232,16 @@ def test_pages_and_passenger_entry():
            "wsgi.url_scheme": "http", "QUERY_STRING": "", "SERVER_PROTOCOL": "HTTP/1.1"}
     body = b"".join(passenger_wsgi.application(env, lambda s, h, e=None: out.setdefault("s", s)))
     assert out["s"].startswith("200") and b"ApplyOver" in body
+
+
+def test_extension_info_and_revoke(monkeypatch):
+    monkeypatch.setenv("EXTENSION_IDS", "abcdefghijklmnopabcdefghijklmnop")
+    c = client()
+    register(c, "ext-info@x.com")
+    me = c.get("/api/me").json()
+    assert me["extension"]["ids"] == ["abcdefghijklmnopabcdefghijklmnop"] and me["extension"]["zip"].endswith(".zip")
+    tok = c.post("/api/me/ext-token").json()["token"]
+    assert c.get("/api/ext/me", headers={"X-Ext-Token": tok}).status_code == 200
+    assert c.delete("/api/me/ext-token").json() == {"ok": True}
+    assert c.get("/api/ext/me", headers={"X-Ext-Token": tok}).status_code in (401, 403)
+    assert c.get("/api/me").json()["extension_connected"] is False

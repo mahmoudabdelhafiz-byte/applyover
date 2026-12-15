@@ -51,6 +51,7 @@ DEFAULT_CONFIG = {
     },
     "billing": {"provider": "paddle", "prices": {}},
     "ai_batch": {"enabled": True, "max_requests": 1500, "max_wait_hours": 30},
+    "extension": {"chrome_store_url": "", "edge_store_url": "", "ids": []},
     "analytics": {"min_group_size": 5},
     "leads": {"days": 60, "excluded_sources": [], "target_regions": ["gulf", "europe"]},
     "fx_to_usd": {},
