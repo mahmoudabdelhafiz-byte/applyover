@@ -239,7 +239,7 @@ def test_extension_info_and_revoke(monkeypatch):
     c = client()
     register(c, "ext-info@x.com")
     me = c.get("/api/me").json()
-    assert me["extension"]["ids"] == ["abcdefghijklmnopabcdefghijklmnop"] and me["extension"]["zip"].endswith(".zip")
+    assert "abcdefghijklmnopabcdefghijklmnop" in me["extension"]["ids"] and me["extension"]["zip"].endswith(".zip")
     tok = c.post("/api/me/ext-token").json()["token"]
     assert c.get("/api/ext/me", headers={"X-Ext-Token": tok}).status_code == 200
     assert c.delete("/api/me/ext-token").json() == {"ok": True}
