@@ -22,6 +22,20 @@ def _add(level: str, what: str, detail: str = "") -> None:
     RESULTS.append((level, what, detail))
 
 
+def _err(r) -> str:
+    """Short error text from an API response (never includes the key)."""
+    try:
+        j = r.json()
+        j = j[0] if isinstance(j, list) and j else j
+        e = j.get("error") if isinstance(j, dict) else None
+        msg = (e.get("message") if isinstance(e, dict) else e) or r.text
+    except Exception:  # noqa: BLE001
+        msg = r.text
+    key = env("LLM_API_KEY")
+    msg = str(msg).replace(key, "***") if key else str(msg)
+    return " ".join(msg.split())[:200]
+
+
 def run() -> int:
     v = sys.version_info
     _add("OK" if v >= (3, 10) else "FAIL", f"Python {v.major}.{v.minor}", "" if v >= (3, 10) else "choose 3.11 or 3.12 in Setup Python App")
@@ -78,7 +92,12 @@ def run() -> int:
         try:
             r = httpx.get(env("LLM_BASE_URL").rstrip("/") + "/models", timeout=20,
                           headers={"Authorization": f"Bearer {env('LLM_API_KEY')}"})
-            _add("OK" if r.status_code < 400 else "FAIL", "AI provider key works", f"HTTP {r.status_code}")
+            if r.status_code >= 400 and "generativelanguage.googleapis.com" in env("LLM_BASE_URL"):
+                # Gemini's native endpoint gives a clearer answer (and is what the nightly batch uses)
+                r = httpx.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", timeout=20,
+                              headers={"x-goog-api-key": env("LLM_API_KEY")})
+            _add("OK" if r.status_code < 400 else "FAIL", "AI provider key works",
+                 f"HTTP {r.status_code}" + ("" if r.status_code < 400 else f": {_err(r)}"))
         except Exception as e:  # noqa: BLE001
             _add("FAIL", "AI provider reachable", str(e)[:160])
         from . import batch
@@ -99,6 +118,9 @@ def run() -> int:
             s.login(env("SMTP_USER"), env("SMTP_PASSWORD"))
             s.quit()
             _add("OK", f"Email login ({env('SMTP_HOST')}:{port})")
+        except ssl.SSLCertVerificationError:
+            _add("FAIL", "Email login", f"the certificate doesn't cover {env('SMTP_HOST')}. Use the server name from "
+                 "cPanel > Email Accounts > Connect Devices (Outgoing Server, SSL/TLS) as SMTP_HOST")
         except Exception as e:  # noqa: BLE001
             _add("FAIL", "Email login", f"{type(e).__name__}: {e}"[:160])
     else:
