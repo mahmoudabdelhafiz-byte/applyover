@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">{{HEAD}}
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/admin"><img src="/static/brand/mark.svg" alt="" width="24" height="24" style="vertical-align:-5px;margin-right:8px">Apply<span>Over</span><small>Admin · Barmageyat</small></a><div class="sp"></div>
+  <a href="/app">My dashboard</a><a href="#" onclick="logout();return false" class="small">Sign out</a>
+</div>
+<main>
+  <nav class="tabs" id="tabs"></nav>
+  <section id="view"></section>
+</main>
+<aside id="drawer"></aside>
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this)closeModal()"><div class="modal" id="modal"></div></div>
+
+<script src="/static/common.js"></script>
+<script>
+const TABS = [['overview','Overview'],['analytics','Analytics'],['leads','Leads'],['talent','Talent pool'],['ads','Barmageyat ads'],['billing','Billing'],['users','Users'],['audience','Audience'],['audit','Audit log']];
+let tab = 'overview', PLACEMENTS = [];
+function renderTabs(){ $('#tabs').innerHTML = TABS.map(([id,l]) => `<a class="${id===tab?'on':''}" onclick="go('${id}')">${l}</a>`).join('') }
+function go(id){ tab = id; renderTabs(); ({overview, analytics, leads, talent, ads, billing, users, audience, audit})[id]() }
+function closeModal(){ $('#modalBg').style.display = 'none' }
+function openModal(html){ $('#modal').innerHTML = html; $('#modalBg').style.display = 'flex' }
+function closeDrawer(){ $('#drawer').classList.remove('open') }
+
+// ---------------------------------------------------------------- overview
+async function overview(){
+  const o = await api('/api/admin/overview');
+  const ctr = o.ad_impressions ? (100 * o.ad_clicks / o.ad_impressions).toFixed(1) + '%' : '—';
+  $('#view').innerHTML = `<div class="stats">${[['Users',o.users],['With CV',o.users_with_cv],['New (7d)',o.new_users_7d],['Active (7d)',o.active_7d],
+    ['Talent pool',o.talent_pool],['Marketing opt-in',o.marketing],['Jobs in pool',o.jobs],['Applications',o.applications],
+    ['Applications (7d)',o.applications_7d],['Ad views',o.ad_impressions],['Ad clicks',o.ad_clicks],['Ad CTR',ctr]]
+    .map(([k,v])=>`<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('')}</div>
+    <div class="card"><h3>🤖 Shared AI usage today</h3>
+      <div class="row"><b style="font-size:22px">${o.ai.today}</b><span class="muted">of ${o.ai.cap} daily cap · ${o.ai.per_user} per user · ${o.ai.own_key_users} users bring their own key</span></div>
+      <div style="background:#eef1f6;border-radius:6px;height:10px;margin:8px 0"><div style="background:${o.ai.today/o.ai.cap > .8 ? 'var(--bad)' : 'var(--accent)'};height:10px;border-radius:6px;width:${Math.min(100, 100*o.ai.today/o.ai.cap)}%"></div></div>
+      <p class="small muted">When the cap is reached the app keeps working with free keyword scoring and template letters until tomorrow. Change limits in config.yaml.</p>
+      <div class="grid2"><div><label>Top users today</label>${o.ai.top_users.map(u=>`<div class="small">${esc(u.email||'#'+u.user_id)} — ${u.calls}</div>`).join('')||'<span class="small muted">—</span>'}</div>
+        <div><label>Last days</label>${o.ai.history.map(h=>`<div class="small">${esc(h.day)} — ${h.calls}</div>`).join('')||'<span class="small muted">—</span>'}</div></div>
+      <label style="margin-top:12px">Nightly batch scoring (half price): ${o.ai.batch_on ? '<span class="pill">on</span>' : '<span class="pill warn">off — shared key is not Gemini or ai_batch.enabled is false</span>'}</label>
+      ${o.ai.batches.length ? `<table><tr><th>Sent (UTC)</th><th>State</th><th>Jobs</th><th>Scored</th></tr>${o.ai.batches.map(b=>`<tr><td class="small">${esc(b.created_at)}</td>
+        <td><span class="pill">${esc((b.state||'').replace(/^(JOB|BATCH)_STATE_/,'').toLowerCase())}</span></td><td>${b.requests}</td><td>${b.finished_at ? b.ok : '…'}</td></tr>`).join('')}</table>` : '<div class="small muted">No batches yet.</div>'}</div>
+    <div class="card"><h3>Background tasks</h3><p class="small muted">These run automatically from cron. Use the buttons to run one now.</p>
+      <div class="row">${['search','score','collect','email'].map(t=>`<button class="ghost" onclick="runTask('${t}')">Run ${t}</button>`).join('')}</div>
+      <table style="margin-top:12px"><tr><th>#</th><th>Task</th><th>Started (UTC)</th><th>Status</th><th>Summary</th></tr>
+      ${o.runs.map(r=>`<tr><td>${r.id}</td><td>${esc(r.kind)}</td><td class="small">${esc(r.started_at)}</td><td><span class="pill">${esc(r.status)}</span></td>
+        <td class="small" style="max-width:520px;word-break:break-word">${esc(r.summary||'')}</td></tr>`).join('')}</table></div>`;
+}
+const runTask = t => guarded(async () => { await post('/api/admin/run/' + t); toast(t + ' started') });
+
+// ---------------------------------------------------------------- analytics (internal, aggregated)
+let AF = {country: '', family: '', level: '', mode: '', days: '0'};
+async function analytics(){
+  const qs = new URLSearchParams(AF);
+  const {data: d, filters: f} = await api('/api/admin/analytics?' + qs);
+  const opt = (k, list, label) => `<select onchange="AF.${k}=this.value;analytics()" style="max-width:200px"><option value="">${label}</option>
+    ${(Array.isArray(list) ? list.map(x => [x, x]) : Object.entries(list)).map(([v, l]) => `<option value="${esc(v)}" ${AF[k] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const head = `<div class="toolbar">${opt('country', f.countries, 'All countries')}${opt('family', f.families, 'All job families')}
+    ${opt('level', f.levels, 'All levels')}${opt('mode', f.modes, 'Any work type')}
+    <select onchange="AF.days=this.value;analytics()" style="max-width:160px">${[['0','All time'],['30','Last 30 days'],['90','Last 90 days'],['365','Last 12 months']]
+      .map(([v, l]) => `<option value="${v}" ${AF.days === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <div class="sp"></div><a class="btn ghost" href="/api/admin/analytics.csv?${qs}">⬇ Export CSV</a></div>`;
+  if (!d.kpis) { $('#view').innerHTML = head + `<div class="card muted">${esc(d.message || 'No questionnaire answers yet.')}</div>`; return; }
+  const k = d.kpis, money = v => v == null ? '<span class="muted">hidden</span>' : '$' + Number(v).toLocaleString();
+  const bars = (title, rows, total) => `<div class="card"><h3>${title}</h3>${rows.length ? rows.map(r => `<div style="margin:6px 0">
+      <div class="row small"><span style="flex:1">${esc(r.label)}</span><b>${r.n}</b><span class="muted" style="width:42px;text-align:right">${Math.round(100*r.n/total)}%</span></div>
+      <div style="background:#eef1f6;border-radius:5px;height:7px"><div style="background:var(--accent);height:7px;border-radius:5px;width:${Math.min(100, 100*r.n/total)}%"></div></div></div>`).join('')
+      : '<span class="small muted">—</span>'}</div>`;
+  const salTable = (title, rows) => `<div class="card"><h3>${title}</h3><p class="small muted">USD per month (converted). Groups under ${d.min_group_size} people are hidden.</p>
+    ${rows.length ? `<table><tr><th>Group</th><th>People</th><th>25%</th><th>Median</th><th>75%</th></tr>${rows.map(r => r.hidden ? `<tr><td colspan="5" class="small muted">+ ${esc(r.group)} with fewer than ${d.min_group_size} people — hidden</td></tr>`
+      : `<tr><td class="small">${esc(r.group)}</td><td>${r.n}</td><td>${money(r.p25)}</td><td><b>${money(r.median)}</b></td><td>${money(r.p75)}</td></tr>`).join('')}</table>` : '<span class="small muted">No salary answers yet.</span>'}</div>`;
+  const maxW = Math.max(1, ...d.trend.map(t => t.n));
+  $('#view').innerHTML = head + `
+    <div class="stats">${[['Respondents', k.respondents], ['Want remote', k.remote_pct + '%'], ['Remote only', k.remote_only_pct + '%'], ['Open to on-site', k.onsite_pct + '%'],
+      ['Median expected salary', k.median_salary_usd ? '$' + k.median_salary_usd.toLocaleString() + '/mo' : '—'], ['Top target country', k.top_country || '—'],
+      ['Will relocate', k.relocate_pct + '%'], ['Available now', k.available_now_pct + '%']].map(([a, b]) => `<div class="stat"><b>${esc(b)}</b><span>${a}</span></div>`).join('')}</div>
+    <div class="grid3">${bars('Work type', d.work_modes, k.respondents)}${bars('Employment type', d.employment, k.respondents)}${bars('Seniority', d.levels, k.respondents)}</div>
+    <div class="grid3">${bars('Target countries', d.countries, k.respondents)}${bars('Job families', d.families, k.respondents)}
+      <div>${bars('Availability', d.availability, k.respondents)}${bars('Willing to relocate', d.relocate, k.respondents)}</div></div>
+    <div class="grid2"><div>${salTable('Expected salary by job family', d.salary_by_family)}${salTable('By job family & level', d.salary_by_family_level)}</div><div>${salTable('Expected salary by target country', d.salary_by_country)}
+      ${salTable('Expected salary by work type', d.salary_by_mode)}</div></div>
+    <div class="grid2"><div class="card"><h3>Most wanted job titles</h3>${d.titles.length ? d.titles.map(t => `<div class="row small" style="padding:3px 0"><span style="flex:1">${esc(t.label)}</span><b>${t.n}</b></div>`).join('')
+        : `<span class="small muted">Titles appear once ${d.min_group_size}+ people want the same one.</span>`}</div>
+      <div class="card"><h3>Where people want to move</h3>${d.flows.length ? `<table><tr><th>Lives in</th><th>Wants to work in</th><th>People</th></tr>${d.flows.map(x =>
+        `<tr><td class="small">${esc(x.from)}</td><td class="small">${esc(x.to)}</td><td>${x.n}</td></tr>`).join('')}</table>` : `<span class="small muted">Shown once ${d.min_group_size}+ people share a route.</span>`}</div></div>
+    <div class="card"><h3>New questionnaire answers per week</h3><div style="display:flex;align-items:flex-end;gap:6px;height:120px;margin-top:10px">
+      ${d.trend.map(t => `<div title="${esc(t.week)}: ${t.n}" style="flex:1;text-align:center"><div class="small muted">${t.n || ''}</div>
+        <div style="background:var(--accent2);border-radius:5px 5px 0 0;height:${Math.max(2, 90 * t.n / maxW)}px"></div></div>`).join('')}</div>
+      <div class="row small muted" style="justify-content:space-between"><span>${esc(d.trend[0].week)}</span><span>this week</span></div></div>
+    <p class="small muted">Internal use only. Figures are aggregated from users' job-preference answers; no individual answers are shown and groups under ${d.min_group_size} are hidden. Exports are recorded in the audit log.</p>`;
+}
+
+// ---------------------------------------------------------------- B2B leads
+let LF = {q: '', status: '', min_score: '0', remote_only: 'false'}, LEAD_STATUSES = [];
+const ST_LABEL = s => s.replace('_', ' ');
+async function leads(){
+  const r = await api('/api/admin/leads?' + new URLSearchParams(LF)); LEAD_STATUSES = r.statuses;
+  $('#view').innerHTML = `<div class="card small" style="background:#f5f8ff;border-color:#c7d7fe">
+      <b>Outsourcing leads</b> — companies advertising IT roles in public job listings, scored by how likely they need outside help.
+      Built only from public listings (never from users' saved jobs or applications). Contact companies through official channels.</div>
+    <div class="row" style="margin-bottom:12px">${r.statuses.map(st => `<span class="pill" style="cursor:pointer;${LF.status===st?'background:#dbeafe;color:#1e3a8a':''}"
+      onclick="LF.status=LF.status==='${st}'?'':'${st}';leads()">${ST_LABEL(st)} · ${r.pipeline[st] || 0}</span>`).join('')}</div>
+    <div class="toolbar"><input placeholder="Company or skill…" value="${esc(LF.q)}" onkeydown="if(event.key==='Enter'){LF.q=this.value;leads()}" style="max-width:260px">
+      <select onchange="LF.min_score=this.value;leads()" style="max-width:170px">${[['0','Any score'],['40','Score 40+'],['60','Score 60+'],['75','Score 75+']]
+        .map(([v,l]) => `<option value="${v}" ${LF.min_score===v?'selected':''}>${l}</option>`).join('')}</select>
+      <label style="margin:0;font-weight:400"><input type="checkbox" style="width:auto" ${LF.remote_only==='true'?'checked':''} onchange="LF.remote_only=String(this.checked);leads()"> Remote roles only</label>
+      <div class="sp"></div><span class="small muted">${r.total} companies</span><a class="btn ghost" href="/api/admin/leads.csv">⬇ Export CSV</a></div>
+    ${r.leads.length ? `<table><thead><tr><th>Score</th><th>Company</th><th>Open roles</th><th>Longest open</th><th>Skills needed</th><th>Talent matches</th><th>Status</th></tr></thead><tbody>
+      ${r.leads.map(l => `<tr class="click" onclick="openLead('${esc(l.key)}')"><td><span class="score ${scoreCls(l.score)}">${l.score}</span></td>
+        <td><b>${esc(l.company)}</b><div class="small muted">${[l.regions.join(', '), l.remote_share ? l.remote_share + '% remote' : ''].filter(Boolean).map(esc).join(' · ')}</div></td>
+        <td>${l.open_roles}${l.reposts ? ` <span class="pill warn">${l.reposts} reposted</span>` : ''}</td><td>${l.max_days_open} days</td>
+        <td>${l.top_skills.slice(0,5).map(s => `<span class="tag">${esc(s)}</span>`).join('')}</td>
+        <td>${l.talent_matches ? `<b>${l.talent_matches}</b>` : '<span class="muted">0</span>'}</td><td><span class="pill">${ST_LABEL(l.status)}</span></td></tr>`).join('')}</tbody></table>`
+      : '<div class="card muted">No leads yet — they appear after the daily job search collects listings.</div>'}`;
+}
+async function openLead(key){
+  const l = await api('/api/admin/leads/' + encodeURIComponent(key));
+  const p = l.parts;
+  $('#drawer').innerHTML = `<div class="row"><span class="score ${scoreCls(l.score)}">${l.score}</span><h2 style="margin:0;flex:1">${esc(l.company)}</h2>
+      <button class="ghost small" onclick="closeDrawer()">✕</button></div>
+    <div class="small muted" style="margin:6px 0">Score = volume ${p.volume}/25 · hard to fill ${p.hard_to_fill}/30 · talent fit ${p.talent_fit}/25 · remote ${p.remote}/10 · region ${p.region}/10</div>
+    <div class="grid2"><div><label>Status</label><select id="l_status">${LEAD_STATUSES.map(s => `<option value="${s}" ${s===l.status?'selected':''}>${ST_LABEL(s)}</option>`).join('')}</select></div>
+      <div><label>Next action date</label><input id="l_next" type="date" value="${esc(l.next_action || '')}"></div>
+      <div><label>Company website</label><input id="l_web" value="${esc(l.website || '')}" placeholder="https://"></div>
+      <div><label>Official contact channel</label><input id="l_contact" value="${esc(l.contact_channel || '')}" placeholder="partnerships@company.com / contact form"></div></div>
+    <div class="row" style="margin-top:10px"><button onclick="saveLead('${esc(l.key)}')">Save</button>
+      ${l.careers_url ? `<a class="btn ghost" href="${esc(l.careers_url)}" target="_blank" rel="noopener">Careers page ↗</a>` : ''}
+      <button class="ghost" onclick="draftPitch('${esc(l.key)}')">✉ Draft pitch email</button></div>
+    <div id="pitchBox"></div>
+    <label>Open roles (${l.roles.length})</label>
+    ${l.roles.map(r => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="${esc(r.url)}" target="_blank" rel="noopener"><b>${esc(r.title)}</b></a>
+      <span class="small muted"> · ${esc(r.location || '')} ${r.remote ? '· remote' : ''} · open ${r.days_open} days ${r.reposts ? '· reposted ' + r.reposts + '×' : ''} ${r.salary ? '· ' + esc(r.salary) : ''}</span>
+      <div>${r.skills.map(s => `<span class="tag">${esc(s)}</span>`).join('')} <span class="small muted">via ${esc(r.source)}</span></div></div>`).join('')}
+    <label>Matching talent-pool candidates (${l.talent.length})</label>
+    ${l.talent.length ? l.talent.map(t => `<div class="small" style="padding:3px 0"><a href="#" onclick="go('talent');setTimeout(()=>openTalent(${t.user_id}),300);return false">${esc(t.display_name || '#' + t.user_id)}</a>
+      — ${esc(t.headline || '')} ${t.years ? '· ' + esc(t.years) + ' yrs' : ''} · covers ${t.covers.map(esc).join(', ')}</div>`).join('')
+      : '<div class="small muted">No opted-in candidates match yet.</div>'}
+    <label>Notes & history</label><div class="row"><input id="l_note" placeholder="e.g. Sent intro via LinkedIn to Head of Engineering"><button class="ghost" onclick="addLeadNote('${esc(l.key)}')">Add</button></div>
+    ${l.notes.map(n => `<div class="box" style="margin-top:6px"><b>${esc(ST_LABEL(n.status || ''))}</b> · <span class="small muted">${esc(n.created_at)} · ${esc(n.admin_email || '')}</span>\n${esc(n.note || '')}</div>`).join('')}
+    <p class="small muted">Sources: ${l.sources.map(esc).join(', ')}. If you use Remote OK data, credit Remote OK with a followable link as its API terms ask.</p>`;
+  $('#drawer').classList.add('open');
+}
+const saveLead = key => guarded(async () => { await patch('/api/admin/leads/' + encodeURIComponent(key), {status: $('#l_status').value, next_action: $('#l_next').value,
+  website: $('#l_web').value, contact_channel: $('#l_contact').value}); toast('Saved'); openLead(key); leads() });
+const addLeadNote = key => guarded(async () => { await post(`/api/admin/leads/${encodeURIComponent(key)}/note`, {note: $('#l_note').value}); openLead(key) });
+const draftPitch = key => guarded(async () => { $('#pitchBox').innerHTML = '<p class="small muted">Drafting…</p>';
+  const {pitch} = await post(`/api/admin/leads/${encodeURIComponent(key)}/pitch`);
+  $('#pitchBox').innerHTML = `<label>Draft (edit before sending)</label><textarea id="pitchText" rows="10">${esc(pitch)}</textarea>
+    <button class="ghost small" style="margin-top:6px" onclick="navigator.clipboard.writeText($('#pitchText').value);toast('Copied')">Copy</button>` });
+
+// ---------------------------------------------------------------- talent pool
+async function talent(){
+  $('#view').innerHTML = `<div class="card"><h3>Find talent for a customer requirement</h3>
+    <p class="small muted">Only people who opted in to the talent pool and verified their email appear here. Every search, profile view, contact reveal and CV download is recorded in the audit log.</p>
+    <div class="grid3"><div><label>Required skills (comma separated)</label><input id="t_skills" placeholder="navis, sql server, c#"></div>
+      <div><label>Min. years of experience</label><input id="t_years" type="number" min="0"></div>
+      <div><label>Location contains</label><input id="t_loc" placeholder="Saudi, Egypt, Remote"></div>
+      <div><label>Open to</label><select id="t_open"><option value="">Any</option><option>full-time</option><option>contract</option><option>freelance</option><option>remote</option></select></div>
+      <div><label>Keyword</label><input id="t_q" placeholder="e.g. port, fintech"></div>
+      <div style="align-self:end"><button onclick="searchTalent()">Search</button></div></div></div><div id="tres"></div>`;
+  searchTalent();
+}
+const searchTalent = () => guarded(async () => {
+  const qs = new URLSearchParams({skills: $('#t_skills').value, min_years: $('#t_years').value || 0, location: $('#t_loc').value,
+                                  open_to: $('#t_open').value, q: $('#t_q').value});
+  const rows = await api('/api/admin/talent?' + qs);
+  $('#tres').innerHTML = rows.length ? `<table><thead><tr><th>Candidate</th><th>Experience</th><th>Top skills</th><th>Location</th><th>Open to</th><th>Status</th></tr></thead><tbody>
+    ${rows.map(t=>`<tr class="click" onclick="openTalent(${t.user_id})"><td><b>${esc(t.display_name||'#'+t.user_id)}</b><div class="small muted">${esc(t.headline||'')}</div></td>
+      <td>${esc(t.years_experience??'—')} yrs</td><td>${(t.skills||[]).slice(0,8).map(s=>`<span class="tag">${esc(s)}</span>`).join('')}</td>
+      <td class="small">${esc(t.location||'')}</td><td class="small">${esc((t.open_to||[]).join(', '))}</td>
+      <td>${t.actively_applying?'<span class="pill ok">job hunting</span>':''} ${t.pipeline_status?`<span class="pill">${esc(t.pipeline_status)}</span>`:''}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="card muted">No matching candidates in the talent pool yet.</div>';
+});
+async function openTalent(uid){
+  const t = await api('/api/admin/talent/' + uid);
+  $('#drawer').innerHTML = `<div class="row"><h2 style="margin:0">${esc(t.display_name||'Candidate #'+uid)}</h2><div class="sp"></div><button class="ghost small" onclick="closeDrawer()">✕</button></div>
+    <div class="muted">${esc(t.headline||'')} · ${esc(t.years_experience??'?')} yrs · ${esc(t.location||'')}</div>
+    <p>${esc(t.summary||'')}</p>
+    <label>Skills</label><div>${(t.skills||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join('')}</div>
+    <div class="grid2"><div><label>Recent titles</label>${(t.titles||[]).map(x=>`<div class="small">${esc(x)}</div>`).join('')}</div>
+      <div><label>Availability</label><div class="small">Open to: ${esc((t.open_to||[]).join(', ')||'—')}<br>Available: ${esc(t.availability||'—')}<br>Rate: ${esc(t.expected_rate||'—')}<br>Languages: ${esc((t.languages||[]).join(', ')||'—')}</div></div></div>
+    ${t.preferences ? `<label>Looking for</label><div class="small">${esc((t.preferences.desired_titles||[]).join(', '))} · ${esc(t.preferences.level||'')}<br>
+      ${esc((t.preferences.work_modes||[]).join(' / '))} · ${esc((t.preferences.target_countries||[]).join(', '))}<br>
+      ${t.preferences.salary ? 'Expected salary: ' + esc(t.preferences.salary) + ' · ' : ''}Start: ${esc(t.preferences.availability||'—')} · Relocate: ${esc(t.preferences.relocate||'—')}</div>` : ''}
+    <div class="row" style="margin-top:14px"><button class="ghost" onclick="reveal(${uid})">👁 Show contact details</button>
+      ${t.has_cv?`<a class="btn ghost" href="/api/admin/talent/${uid}/cv">⬇ CV</a>`:''}
+      <button onclick="contact(${uid})">✉ Contact via platform</button></div><div id="contactBox"></div>
+    <label>Pipeline notes</label>
+    <div class="row"><select id="n_status" style="max-width:170px"><option>shortlisted</option><option>interviewing</option><option>placed</option><option>not a fit</option><option>note</option></select>
+      <input id="n_text" placeholder="Note (e.g. customer, role)"><button class="ghost" onclick="addNote(${uid})">Add</button></div>
+    ${(t.notes||[]).map(n=>`<div class="box" style="margin-top:6px"><b>${esc(n.status)}</b> · <span class="small muted">${esc(n.created_at)} · ${esc(n.admin_email||'')}</span>\n${esc(n.note||'')}</div>`).join('')}`;
+  $('#drawer').classList.add('open');
+}
+const reveal = uid => guarded(async () => { const c = await post(`/api/admin/talent/${uid}/reveal`);
+  $('#contactBox').innerHTML = `<div class="box" style="margin-top:10px">${esc(c.full_name||'')}\n${esc(c.email)}\n${esc(c.phone||'')}\n${esc(c.linkedin_url||'')}</div>` });
+const contact = uid => openModal(`<h3 style="margin-top:0">Contact candidate</h3><p class="small muted">Sent from the Barmageyat Talent address. A footer explains why they're receiving it and how to leave the pool.</p>
+  <label>Subject</label><input id="m_sub" value="IT project opportunity with Barmageyat"><label>Message</label><textarea id="m_body" rows="8"></textarea>
+  <div class="row" style="margin-top:12px"><button onclick="sendContact(${uid})">Send</button><button class="ghost" onclick="closeModal()">Cancel</button></div>`);
+const sendContact = uid => guarded(async () => { const r = await post(`/api/admin/talent/${uid}/contact`, {subject: $('#m_sub').value, message: $('#m_body').value});
+  closeModal(); toast(r.sent ? 'Sent' : 'Logged, but email is not configured (SMTP)'); openTalent(uid) });
+const addNote = uid => guarded(async () => { await post(`/api/admin/talent/${uid}/note`, {status: $('#n_status').value, note: $('#n_text').value}); openTalent(uid) });
+
+// ---------------------------------------------------------------- ads
+const PLACE_INFO = {dashboard_banner:'Banner at the top of every user dashboard', job_panel:'Card inside the job details panel',
+  sidebar_card:'Card beside the Profile page', landing_page:'Public home page (also visitors)', extension_popup:'Inside the browser extension popup'};
+async function ads(){
+  const d = await api('/api/admin/ads'); PLACEMENTS = d.placements;
+  $('#view').innerHTML = `<div class="toolbar"><h3 style="margin:0">Promotions for Barmageyat apps</h3><div class="sp"></div><button onclick="editAd()">+ New ad</button></div>
+    <p class="small muted">In-app promotions are shown to all users (disclosed in the Terms). Audience "marketing" / "talent pool" limits an ad to people who opted in.</p>
+    ${d.ads.length ? `<table><thead><tr><th>Ad</th><th>Placement</th><th>Audience</th><th>Dates</th><th>Views</th><th>Clicks</th><th>CTR</th><th></th></tr></thead><tbody>
+    ${d.ads.map(a=>`<tr><td><b>${esc(a.title)}</b> ${a.active?'<span class="pill ok">active</span>':'<span class="pill">paused</span>'}<div class="small muted">${esc(a.product||'')} → ${esc(a.link_url)}</div></td>
+      <td class="small">${esc(a.placement)}</td><td class="small">${esc(a.audience)}</td><td class="small">${esc(a.starts_at||'…')} → ${esc(a.ends_at||'…')}</td>
+      <td>${a.impressions}</td><td>${a.clicks}</td><td>${a.impressions?(100*a.clicks/a.impressions).toFixed(1)+'%':'—'}</td>
+      <td><button class="ghost small" onclick='editAd(${JSON.stringify(a).replace(/'/g,"&#39;")})'>Edit</button>
+          <button class="ghost small" onclick="toggleAd(${a.id})">${a.active?'Pause':'Activate'}</button>
+          <button class="ghost small" onclick="delAd(${a.id})">Delete</button></td></tr>`).join('')}</tbody></table>`
+      : '<div class="card muted">No ads yet. Create one to promote CardIQ, TechSelectAI or any other Barmageyat product.</div>'}
+    <div class="card" style="margin-top:16px"><h3>Where ads appear</h3>${Object.entries(PLACE_INFO).map(([k,v])=>`<div class="small"><code>${k}</code> — ${v}</div>`).join('')}</div>`;
+  window._ads = d.ads;
+}
+function editAd(a){
+  a = a || {active: 1, weight: 1, placement: 'dashboard_banner', audience: 'all', cta: 'Learn more'};
+  openModal(`<h3 style="margin-top:0">${a.id?'Edit':'New'} ad</h3>
+    <div class="grid2"><div><label>Product</label><input id="a_product" value="${esc(a.product||'')}" placeholder="CardIQ"></div>
+      <div><label>Button text</label><input id="a_cta" value="${esc(a.cta||'Learn more')}"></div></div>
+    <label>Title</label><input id="a_title" value="${esc(a.title||'')}" placeholder="Your digital business card in 60 seconds">
+    <label>Text</label><textarea id="a_body" rows="2">${esc(a.body||'')}</textarea>
+    <label>Link (https://…)</label><input id="a_link" value="${esc(a.link_url||'')}">
+    <label>Image (optional)</label><div class="row"><input id="a_image" value="${esc(a.image||'')}" placeholder="https://… or upload" style="flex:1"><input type="file" id="a_file" accept="image/*" style="max-width:200px" onchange="uploadAdImage()"></div>
+    <div class="grid2"><div><label>Placement</label><select id="a_place">${PLACEMENTS.map(p=>`<option ${p===a.placement?'selected':''}>${p}</option>`).join('')}</select></div>
+      <div><label>Audience</label><select id="a_aud">${['all','marketing','talent_pool'].map(p=>`<option ${p===a.audience?'selected':''}>${p}</option>`).join('')}</select></div>
+      <div><label>Start date</label><input id="a_start" type="date" value="${esc(a.starts_at||'')}"></div><div><label>End date</label><input id="a_end" type="date" value="${esc(a.ends_at||'')}"></div>
+      <div><label>Weight (1-100, higher = shown more)</label><input id="a_weight" type="number" value="${esc(a.weight||1)}"></div>
+      <div><label>Status</label><select id="a_active"><option value="1" ${a.active?'selected':''}>Active</option><option value="0" ${!a.active?'selected':''}>Paused</option></select></div></div>
+    <div class="row" style="margin-top:14px"><button onclick="saveAd(${a.id||0})">Save</button><button class="ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+const uploadAdImage = () => guarded(async () => { const fd = new FormData(); fd.append('file', $('#a_file').files[0]);
+  const r = await fetch('/api/admin/ads/image', {method:'POST', body: fd}); const d = await r.json(); if (!r.ok) return toast(d.detail); $('#a_image').value = d.image; toast('Image uploaded') });
+const adBody = () => ({product: $('#a_product').value, title: $('#a_title').value, body: $('#a_body').value, image: $('#a_image').value,
+  link_url: $('#a_link').value, cta: $('#a_cta').value, placement: $('#a_place').value, audience: $('#a_aud').value,
+  active: $('#a_active').value === '1', weight: +$('#a_weight').value || 1, starts_at: $('#a_start').value, ends_at: $('#a_end').value});
+const saveAd = id => guarded(async () => { id ? await put('/api/admin/ads/'+id, adBody()) : await post('/api/admin/ads', adBody()); closeModal(); toast('Saved'); ads() });
+const toggleAd = id => guarded(async () => { const a = window._ads.find(x=>x.id===id); await put('/api/admin/ads/'+id, {...a, active: !a.active}); ads() });
+const delAd = id => guarded(async () => { if (!confirm('Delete this ad?')) return; await del('/api/admin/ads/'+id); ads() });
+
+// ---------------------------------------------------------------- billing
+async function billing(){
+  const b = await api('/api/admin/billing');
+  const money = (m, cur) => (m / 100).toLocaleString(undefined, {minimumFractionDigits: 2}) + ' ' + esc(cur);
+  $('#view').innerHTML = `${b.configured ? '' : `<div class="card small" style="background:#fffbeb;border-color:#fde68a">Paddle isn't configured yet —
+      set PADDLE_CLIENT_TOKEN, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET in .env and the price IDs in config.yaml (see README).</div>`}
+    <div class="stats">${[['Users', b.users], ['Pro (paid or granted)', b.paying_or_granted.pro || 0], ['Conversion', b.conversion_pct + '%'],
+      ['Provider', b.provider]].map(([k, v]) => `<div class="stat"><b>${esc(v)}</b><span>${k}</span></div>`).join('')}</div>
+    <div class="grid2" style="align-items:start"><div class="card"><h3>Revenue by month</h3><p class="small muted">Gross amounts reported by the provider, before its fees.</p>
+      ${b.revenue.length ? `<table><tr><th>Month</th><th>Payments</th><th>Total</th></tr>${b.revenue.map(r => `<tr><td>${esc(r.month)}</td><td>${r.payments}</td>
+        <td>${money(r.amount_minor, r.currency)}</td></tr>`).join('')}</table>` : '<span class="small muted">No payments yet.</span>'}</div>
+    <div class="card"><h3>Subscriptions</h3>${b.subscriptions.length ? `<table><tr><th>User</th><th>Plan</th><th>Status</th><th>Until</th><th>Source</th></tr>
+      ${b.subscriptions.map(x => `<tr><td class="small">${esc(x.email || '#' + x.user_id)}</td><td>${esc(x.effective_plan || x.plan)}</td><td><span class="pill">${esc(x.status)}</span>${x.cancel_at_period_end ? ' <span class="pill warn">ends</span>' : ''}</td>
+        <td class="small">${esc((x.current_period_end || '').slice(0,10))}</td><td class="small">${esc(x.provider)}${x.note ? ' · ' + esc(x.note) : ''}</td></tr>`).join('')}</table>`
+      : '<span class="small muted">None yet.</span>'}</div></div>
+    <p class="small muted">Give someone Pro for free (testers, partners, promotions) from the Users tab.</p>`;
+}
+
+// ---------------------------------------------------------------- users
+async function users(){
+  $('#view').innerHTML = `<div class="toolbar"><input id="u_q" placeholder="Search email or name" onkeydown="if(event.key==='Enter')loadUsers()" style="max-width:320px"><button class="ghost" onclick="loadUsers()">Search</button></div><div id="ures"></div>`;
+  loadUsers();
+}
+const loadUsers = () => guarded(async () => {
+  const rows = await api('/api/admin/users?q=' + encodeURIComponent($('#u_q').value));
+  $('#ures').innerHTML = `<table><thead><tr><th>User</th><th>Joined</th><th>Last login</th><th>Applied</th><th>Consents</th><th></th></tr></thead><tbody>
+    ${rows.map(u=>`<tr><td><b>${esc(u.email)}</b> ${u.role==='admin'?'<span class="pill ok">admin</span>':''} ${u.disabled?'<span class="pill warn">disabled</span>':''} ${u.verified?'':'<span class="pill">unverified</span>'}
+      <div class="small muted">${esc(u.display_name||'')} · ${esc(u.country||'')}</div></td><td class="small">${esc((u.created_at||'').slice(0,10))}</td>
+      <td class="small">${esc((u.last_login||'').slice(0,10))}</td><td>${u.applied}</td>
+      <td class="small">${u.consents.talent_pool?'<span class="tag">talent pool</span>':''}${u.consents.marketing?'<span class="tag">marketing</span>':''}</td>
+      <td><button class="ghost small" onclick="setUser(${u.id},{disabled:${!u.disabled}})">${u.disabled?'Enable':'Disable'}</button>
+        <button class="ghost small" onclick="setUser(${u.id},{role:'${u.role==='admin'?'user':'admin'}'})">${u.role==='admin'?'Remove admin':'Make admin'}</button>
+        <button class="ghost small" onclick="grantPro(${u.id})">Give Pro</button></td></tr>`).join('')}</tbody></table>`;
+});
+const setUser = (id, body) => guarded(async () => { await patch('/api/admin/users/'+id, body); loadUsers() });
+const grantPro = id => guarded(async () => {
+  const days = prompt('Give Pro for how many days?', '30'); if (!days) return;
+  const note = prompt('Reason (e.g. tester, partner, promotion)', '') || '';
+  const r = await post(`/api/admin/users/${id}/plan`, {plan: 'pro', days: +days, note}); toast('Pro until ' + r.until.slice(0,10));
+});
+
+// ---------------------------------------------------------------- audience
+async function audience(){
+  const o = await api('/api/admin/overview');
+  $('#view').innerHTML = `<div class="grid2">
+    <div class="card"><h3>📣 Marketing audience</h3><p><b>${o.marketing}</b> users agreed to receive Barmageyat product emails.</p>
+      <p class="small muted">The export includes a personal unsubscribe link for every person — put it in every email you send. Unsubscribes update their consent automatically.</p>
+      <a class="btn" href="/api/admin/audience.csv?purpose=marketing">⬇ Export CSV</a></div>
+    <div class="card"><h3>💼 Talent pool</h3><p><b>${o.talent_pool}</b> users agreed to be considered for Barmageyat IT / outsourcing projects.</p>
+      <p class="small muted">Prefer the Talent pool tab (search + contact through the platform). Exports are logged.</p>
+      <a class="btn ghost" href="/api/admin/audience.csv?purpose=talent_pool">⬇ Export CSV</a></div></div>
+    <div class="card small muted">People who did not opt in never appear in these lists. Exports are recorded in the audit log.</div>`;
+}
+
+// ---------------------------------------------------------------- audit
+async function audit(){
+  const rows = await api('/api/admin/audit');
+  $('#view').innerHTML = `<table><thead><tr><th>When (UTC)</th><th>Admin</th><th>Action</th><th>User #</th><th>Detail</th><th>IP</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td class="small">${esc(r.created_at)}</td><td class="small">${esc(r.admin_email||'')}</td><td>${esc(r.action)}</td><td>${esc(r.target_user??'')}</td>
+      <td class="small" style="max-width:420px;word-break:break-word">${esc(r.detail||'')}</td><td class="small">${esc(r.ip||'')}</td></tr>`).join('')}</tbody></table>`;
+}
+renderTabs(); overview();
+</script>
+</body>
+</html>

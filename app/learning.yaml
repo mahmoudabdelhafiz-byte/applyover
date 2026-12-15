@@ -1,0 +1,59 @@
+# Free learning resources per skill (keys = canonical names in app/skills.py).
+# Edit freely — the app falls back to search links for skills not listed here.
+# kind: course | docs | cert   (cert = the official certification page; exams usually cost money)
+
+python:
+  - {title: "The Python Tutorial (official)", url: "https://docs.python.org/3/tutorial/", kind: docs}
+  - {title: "freeCodeCamp — Scientific Computing with Python", url: "https://www.freecodecamp.org/learn/", kind: course}
+javascript:
+  - {title: "MDN — JavaScript Guide", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide", kind: docs}
+  - {title: "freeCodeCamp — JavaScript curriculum", url: "https://www.freecodecamp.org/learn/", kind: course}
+typescript:
+  - {title: "TypeScript Handbook (official)", url: "https://www.typescriptlang.org/docs/handbook/intro.html", kind: docs}
+react:
+  - {title: "react.dev — Learn React (official)", url: "https://react.dev/learn", kind: docs}
+c#:
+  - {title: "Microsoft Learn — C# documentation & tutorials", url: "https://learn.microsoft.com/en-us/dotnet/csharp/", kind: docs}
+.net:
+  - {title: "Microsoft Learn — .NET training", url: "https://learn.microsoft.com/en-us/training/dotnet/", kind: course}
+git:
+  - {title: "Pro Git book (free, official)", url: "https://git-scm.com/book/en/v2", kind: docs}
+postgresql:
+  - {title: "PostgreSQL Tutorial (official docs)", url: "https://www.postgresql.org/docs/current/tutorial.html", kind: docs}
+docker:
+  - {title: "Docker — Get started (official)", url: "https://docs.docker.com/get-started/", kind: docs}
+kubernetes:
+  - {title: "Kubernetes tutorials (official)", url: "https://kubernetes.io/docs/tutorials/", kind: docs}
+  - {title: "CKA — Certified Kubernetes Administrator", url: "https://www.cncf.io/training/certification/cka/", kind: cert}
+terraform:
+  - {title: "HashiCorp Developer — Terraform tutorials", url: "https://developer.hashicorp.com/terraform/tutorials", kind: course}
+aws:
+  - {title: "AWS Skill Builder (free digital courses)", url: "https://skillbuilder.aws/", kind: course}
+  - {title: "AWS Certified Cloud Practitioner", url: "https://aws.amazon.com/certification/certified-cloud-practitioner/", kind: cert}
+azure:
+  - {title: "Microsoft Learn — Azure training", url: "https://learn.microsoft.com/en-us/training/azure/", kind: course}
+  - {title: "Azure Fundamentals (AZ-900)", url: "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/", kind: cert}
+gcp:
+  - {title: "Google Cloud Skills Boost", url: "https://www.cloudskillsboost.google/", kind: course}
+linux:
+  - {title: "Linux Journey (free)", url: "https://linuxjourney.com/", kind: course}
+power bi:
+  - {title: "Microsoft Learn — Power BI training", url: "https://learn.microsoft.com/en-us/training/powerplatform/power-bi", kind: course}
+power platform:
+  - {title: "Microsoft Learn — Power Platform training", url: "https://learn.microsoft.com/en-us/training/powerplatform/", kind: course}
+microsoft 365:
+  - {title: "Microsoft Learn — Microsoft 365 training", url: "https://learn.microsoft.com/en-us/training/browse/?products=m365", kind: course}
+machine learning:
+  - {title: "Google — Machine Learning Crash Course", url: "https://developers.google.com/machine-learning/crash-course", kind: course}
+llm:
+  - {title: "Hugging Face — LLM Course", url: "https://huggingface.co/learn/llm-course", kind: course}
+sql:
+  - {title: "freeCodeCamp — Relational Database curriculum", url: "https://www.freecodecamp.org/learn/", kind: course}
+pmp:
+  - {title: "PMI — PMP certification", url: "https://www.pmi.org/certifications/project-management-pmp", kind: cert}
+scrum:
+  - {title: "The Scrum Guide (free, official)", url: "https://scrumguides.org/scrum-guide.html", kind: docs}
+cybersecurity:
+  - {title: "Cisco Networking Academy — free security courses", url: "https://www.netacad.com/", kind: course}
+networking:
+  - {title: "Cisco Networking Academy — free networking courses", url: "https://www.netacad.com/", kind: course}

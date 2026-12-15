@@ -1,0 +1,97 @@
+# ApplyOver service settings. Restart the app after editing.
+
+search:
+  default_locations: ["Saudi Arabia", "United Arab Emirates", "Egypt", "Remote"]   # until a user sets their own
+  exclude_keywords: ["intern", "internship", "trainee"]
+  min_score: 60
+  max_jobs_per_source: 40
+  max_keywords_per_run: 30     # the most common target titles across all users
+  prefilter_score: 25          # keyword score needed before a job is shown to a user
+  job_max_age_days: 21
+  active_user_days: 30         # stop searching for users who haven't logged in for this long
+
+limits:   # per-plan limits (AI scores, letters, applications) are under plans: below
+  ai_calls_per_user_per_day: 25      # fallback only; each plan sets ai_calls_per_day (own-key users are unlimited)
+  ai_calls_global_per_day: 1000      # hard cap for the shared key across ALL users (protects free tier / budget)
+  ai_score_min_keyword: 40           # keyword score needed before a job gets an AI score
+  cv_uploads_per_day: 5
+  score_batch_per_user: 15
+
+# Nightly AI match scoring through the Gemini Batch API: half price, results usually within minutes to hours.
+# Needs the shared key to be Gemini (LLM_BASE_URL = generativelanguage.googleapis.com). Otherwise scoring is instant.
+ai_batch:
+  enabled: true
+  max_requests: 1500       # per batch (Gemini's inline limit is 20 MB)
+  max_wait_hours: 30       # give up after this; the jobs keep their keyword score
+
+sources:
+  remotive: true
+  remoteok: true
+  arbeitnow: true
+  jobicy: true
+  adzuna: false      # free key in .env
+  jooble: false      # free key in .env — good Gulf coverage
+  greenhouse: true   # uses target_companies below
+  lever: true
+  ashby: true
+  workable: true
+  linkedin: false    # public guest search is usually blocked from servers; users save LinkedIn jobs with the extension
+
+# Company career boards to watch for everyone (the part of the careers URL):
+#   boards.greenhouse.io/<name>   jobs.lever.co/<name>   jobs.ashbyhq.com/<name>   apply.workable.com/<name>
+target_companies:
+  greenhouse: []
+  lever: []
+  ashby: []
+  workable: []
+
+adzuna_countries: ["gb", "us"]
+
+apply:
+  auto_submit_known_ats: true   # extension submits Greenhouse/Lever/Ashby/Workable by itself after approval
+
+# ---------- Plans (Free / Pro) ----------
+# AI-heavy and convenience features are limited on Free. Privacy features (export, delete, consents) are always free.
+plans:
+  free:
+    name: Free
+    # ai_calls_per_day: every AI action together (scores, letters, form answers, CV reading)
+    # ai_active_days: nightly AI scoring only for users who opened the app in the last N days
+    #                 (others still get free keyword scores; AI resumes the night after they come back)
+    limits: {ai_scores_per_day: 3, ai_letters_per_month: 10, ai_letters_per_day: 3, applications_per_day: 5,
+             ai_calls_per_day: 8, ai_active_days: 3}
+    features: []
+  pro:
+    name: Pro
+    limits: {ai_scores_per_day: 10, ai_letters_per_month: 300, ai_letters_per_day: 30, applications_per_day: 20,
+             ai_calls_per_day: 60, ai_active_days: 14}
+    features: [interview_prep, salary_insights_full, priority_refresh]
+
+# ---------- Billing ----------
+# provider: paddle (merchant of record: handles VAT/sales tax). Create the products/prices in Paddle, then paste
+# each price ID (pri_...) below. Set country-specific prices (e.g. lower for Egypt) on the price in Paddle.
+billing:
+  provider: paddle
+  prices:
+    pro_monthly:  {paddle_price_id: "", plan: pro, label: "Pro · monthly", note: "Cancel any time"}
+    pro_3months:  {paddle_price_id: "", plan: pro, label: "Job-hunt pass · 3 months", note: "Best value while you search"}
+
+# Internal analytics (Admin → Analytics). Groups smaller than this are hidden so no one can be identified.
+analytics:
+  min_group_size: 5
+
+# B2B outsourcing leads (Admin → Leads), built ONLY from public job listings.
+leads:
+  days: 60                       # look at postings seen in the last N days
+  target_regions: ["gulf", "europe"]
+  # Exclude any job feed whose terms don't allow commercial / lead-generation use, e.g. ["remotive"].
+  # Remote OK asks for a followable link back and credit as the source if you use its data.
+  excluded_sources: []
+
+# Override approximate exchange rates used to compare salaries in USD (1 unit = X USD).
+# Gulf currencies are pegged; update EGP and others now and then. Example:
+# fx_to_usd: {EGP: 0.0205, EUR: 1.08}
+fx_to_usd: {}
+
+# Bump this whenever you change the consent wording in app/consent.py
+consent_version: "2026-12-14.2"

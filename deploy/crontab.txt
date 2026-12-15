@@ -1,0 +1,8 @@
+# crontab -e   (as the applyover user). Times are server time.
+# Nightly: find jobs, then send the AI scoring to Gemini as one half-price batch.
+15 5 * * *   cd /opt/applyover && .venv/bin/python cli.py search  >/dev/null 2>&1
+45 5 * * *   cd /opt/applyover && .venv/bin/python cli.py score   >/dev/null 2>&1
+# Pick up finished batch scores (usually within minutes to a few hours).
+*/20 * * * * cd /opt/applyover && .venv/bin/python cli.py collect >/dev/null 2>&1
+*/30 * * * * cd /opt/applyover && .venv/bin/python cli.py email   >/dev/null 2>&1
+0 3 * * *    cd /opt/applyover && .venv/bin/python cli.py backup  >/dev/null 2>&1

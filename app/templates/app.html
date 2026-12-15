@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">{{HEAD}}
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/app"><img src="/static/brand/mark.svg" alt="" width="24" height="24" style="vertical-align:-5px;margin-right:8px">Apply<span>Over</span><small>by Barmageyat</small></a>
+  <span id="extState" class="pill"></span><a id="planBadge" class="pill" style="cursor:pointer" onclick="go('plan')"></a><div class="sp"></div>
+  <a id="adminLink" href="/admin" style="display:none">Admin</a>
+  <button class="ghost" id="btnRefresh" onclick="refreshJobs()">🔎 Find jobs now</button>
+  <a href="#" onclick="logout();return false" class="small">Sign out</a>
+</div>
+<main>
+  <div id="verifyNote"></div>
+  <div id="onboarding"></div>
+  <div id="adBanner"></div>
+  <div class="stats" id="stats"></div>
+  <nav class="tabs" id="tabs"></nav>
+  <section id="view"></section>
+</main>
+<aside id="drawer"></aside>
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this)closeModal()"><div class="modal" id="modal" style="width:min(680px,95vw)"></div></div>
+
+<script src="/static/common.js"></script>
+<script>
+const TABS = [
+  {id:'ready', label:'To review', status:'ready'},
+  {id:'queue', label:'In progress', status:'approved,applying,needs_you,failed'},
+  {id:'applied', label:'Applied', status:'applied'},
+  {id:'low', label:'Low match', status:'low_match,new'},
+  {id:'rejected', label:'Skipped', status:'rejected'},
+  {id:'profile', label:'Profile & CV'},
+  {id:'skills', label:'CV check & skills'},
+  {id:'plan', label:'Plan & billing'},
+  {id:'settings', label:'Settings & privacy'},
+];
+let tab = 'ready', selected = new Set(), ME = null;
+
+function renderTabs(){ $('#tabs').innerHTML = TABS.map(t => `<a class="${t.id===tab?'on':''}" onclick="go('${t.id}')">${t.label}</a>`).join('') }
+function go(id){ tab = id; selected.clear(); renderTabs(); render() }
+
+async function loadMe(){
+  ME = await api('/api/me');
+  $('#adminLink').style.display = ME.role === 'admin' ? '' : 'none';
+  $('#planBadge').textContent = ME.plan === 'pro' ? '⭐ Pro' : 'Free · Upgrade';
+  $('#planBadge').className = 'pill ' + (ME.plan === 'pro' ? 'ok' : '');
+  $('#verifyNote').innerHTML = ME.verified ? '' : `<div class="card small" style="border-color:#fde68a;background:#fffbeb">
+    📧 Please confirm your email — we sent you a link. (You can use ApplyOver meanwhile.)</div>`;
+  const steps = [[ME.has_cv, 'Upload your CV', "go('profile')"], [ME.has_preferences, 'Tell us what you want', "openQuestionnaire()"],
+                 [ME.extension_connected, 'Connect the extension', "go('settings')"]];
+  $('#onboarding').innerHTML = (ME.has_cv && ME.extension_connected && ME.has_preferences) ? '' : `<div class="steps" style="margin-bottom:16px;grid-template-columns:repeat(3,1fr)">${steps.map(([d, t, a], i) =>
+    `<div class="step ${d?'done':''}" onclick="${a}" style="cursor:pointer"><b>${d?'✅':(i+1)+'.'} ${t}</b></div>`).join('')}</div>`;
+}
+
+async function loadStats(){
+  const s = await api('/api/me/stats');
+  $('#stats').innerHTML = [['To review', s.ready], ['Queued', s.approved + s.applying], ['Needs you', s.needs_you],
+    ['Applied', s.applied], ['Today', `${s.applied_today}/${s.daily_limit}`]]
+    .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  const seen = s.extension_last_seen ? (Date.now() - Date.parse(s.extension_last_seen)) / 60000 : null;
+  const on = seen !== null && seen < 5;
+  $('#extState').className = 'pill ' + (on ? 'ok' : '');
+  $('#extState').textContent = on ? '🟢 Extension online' : seen === null ? '⚪ Extension not connected' : '⚪ Extension idle';
+  $('#btnRefresh').disabled = s.refreshing; $('#btnRefresh').textContent = s.refreshing ? '⏳ Looking…' : '🔎 Find jobs now';
+}
+
+async function render(){
+  if (tab === 'profile') return renderProfile();
+  if (tab === 'skills') return renderSkills();
+  if (tab === 'plan') return renderPlan();
+  if (tab === 'settings') return renderSettings();
+  const t = TABS.find(x => x.id === tab), q = $('#q')?.value || '';
+  const rows = await api(`/api/matches?status=${t.status}&q=${encodeURIComponent(q)}`);
+  const bulk = ['ready','low'].includes(tab);
+  $('#view').innerHTML = `
+    <div class="toolbar"><input id="q" placeholder="Filter by title, company, location…" value="${esc(q)}" onkeydown="if(event.key==='Enter')render()" style="max-width:340px">
+      ${bulk ? `<button class="ok" onclick="approveSel()">✅ Approve selected</button><button class="ghost" onclick="rejectSel()">Skip selected</button>` : ''}
+      <span class="muted small" style="margin-left:auto">${rows.length} jobs</span></div>
+    ${rows.length ? `<table><thead><tr>${bulk?'<th><input type="checkbox" style="width:auto" onclick="toggleAll(this)"></th>':''}
+      <th>Score</th><th>Role</th><th>Location</th><th>Apply via</th>${tab==='queue'?'<th>Status</th>':''}</tr></thead><tbody>
+      ${rows.map(j => { const s = Math.round(j.score ?? j.keyword_score ?? 0); return `<tr class="click" onclick="openMatch(${j.id})">
+        ${bulk?`<td onclick="event.stopPropagation()"><input type="checkbox" style="width:auto" onchange="this.checked?selected.add(${j.id}):selected.delete(${j.id})"></td>`:''}
+        <td><span class="score ${scoreCls(s)}">${s}</span>${j.ai_pending?'<div class="small muted" title="Keyword score for now. The AI score usually arrives within a few hours.">AI soon</div>':''}</td>
+        <td><b>${esc(j.title)}</b><div class="small muted">${esc(j.company)}</div></td>
+        <td class="small">${esc(j.location)} ${j.remote?'<span class="pill">remote</span>':''}</td>
+        <td><span class="pill">${esc(j.apply_type)}</span></td>
+        ${tab==='queue'?`<td><span class="pill ${j.status==='needs_you'?'warn':''}">${esc(j.status.replace('_',' '))}</span><div class="small muted">${esc(j.error||'')}</div></td>`:''}</tr>` }).join('')}
+      </tbody></table>` : `<div class="card muted">${tab==='ready' ? (ME.has_cv ? 'No new matches yet — they arrive every morning, or press <b>Find jobs now</b>.' : 'Start by uploading your CV in <b>Profile & CV</b>.') : 'Nothing here yet.'}</div>`}`;
+}
+function toggleAll(cb){ $$('tbody input[type=checkbox]').forEach(x => { x.checked = cb.checked; x.dispatchEvent(new Event('change')) }) }
+const approveSel = () => guarded(async () => { if (!selected.size) return toast('Select jobs first');
+  await post('/api/matches/approve', {ids: [...selected]}); toast(`Approved ${selected.size} — the extension will apply`); selected.clear(); refreshAll() });
+const rejectSel = () => guarded(async () => { if (!selected.size) return; await post('/api/matches/reject', {ids: [...selected]}); selected.clear(); refreshAll() });
+
+async function openMatch(id){
+  const j = await api('/api/matches/' + id), s = Math.round(j.score ?? j.keyword_score ?? 0);
+  $('#drawer').innerHTML = `
+    <div class="row"><span class="score ${scoreCls(s)}">${s}</span>${j.ai_pending?'<span class="pill">AI score on the way</span>':''}<span class="pill">${esc(j.status.replace('_',' '))}</span><span class="pill">${esc(j.apply_type)}</span>
+      <div class="sp"></div><button class="ghost small" onclick="closeDrawer()">✕</button></div>
+    <h2 style="margin:10px 0 2px">${esc(j.title)}</h2><div class="muted">${esc(j.company)} · ${esc(j.location)} ${j.salary?'· '+esc(j.salary):''}</div>
+    <p><a href="${esc(j.url)}" target="_blank" rel="noopener">Open the original posting ↗</a></p>
+    ${j.error?`<div class="box" style="border-color:#fde68a;background:#fffbeb">⚠️ ${esc(j.error)}</div>`:''}
+    <div class="grid2"><div><label>Why it fits</label>${(j.score_reasons||[]).map(r=>`<div class="small">✔ ${esc(r)}</div>`).join('')||'<span class="small muted">—</span>'}</div>
+      <div><label>Gaps</label>${(j.missing_skills||[]).map(r=>`<div class="small">✖ ${esc(r)}</div>`).join('')||'<span class="small muted">—</span>'}</div></div>
+    <label>Cover letter — edit freely, this is what gets sent</label><textarea id="letter" rows="11">${esc(j.cover_letter||'')}</textarea>
+    <div class="row" style="margin-top:10px">
+      ${['ready','low_match','new','rejected'].includes(j.status)?`<button class="ok" onclick="approveOne(${j.id})">✅ Approve & apply</button>`:''}
+      <button class="ghost" onclick="saveLetter(${j.id})">Save letter</button>
+      <button class="ghost" onclick="rewrite(${j.id})">↻ Rewrite</button>
+      ${['needs_you','failed'].includes(j.status)?`<button class="ghost" onclick="retry(${j.id})">↻ Retry</button>`:''}
+      ${!['applied','rejected'].includes(j.status)?`<button class="ghost" onclick="setStatus(${j.id},'applied')">I applied myself</button><button class="ghost" onclick="setStatus(${j.id},'rejected')">Skip</button>`:''}
+    </div>
+    <div class="row" style="margin-top:10px"><button class="ghost" onclick="interview(${j.id})">🎤 Interview prep ${ME.plan === 'pro' ? '' : '<span class="pill">Pro</span>'}</button></div>
+    <div id="interviewBox"></div>
+    <div id="adPanel"></div>
+    <label>Job description</label><div class="box">${esc(j.description||'')}</div>
+    ${(j.screenshots||[]).length?`<label>Screenshots</label>${j.screenshots.map(n=>`<img src="/api/shots/${encodeURIComponent(n)}" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:6px">`).join('')}`:''}`;
+  $('#drawer').classList.add('open');
+  renderAd('job_panel', $('#adPanel'), 'card');
+}
+function closeDrawer(){ $('#drawer').classList.remove('open') }
+async function interview(id){
+  if (ME.plan !== 'pro') { $('#interviewBox').innerHTML = `<div class="box" style="margin-top:8px">Interview preparation — likely questions for this job with tips based on your own CV — is part of <b>Pro</b>. <a href="#" onclick="closeDrawer();go('plan');return false">See plans</a></div>`; return; }
+  $('#interviewBox').innerHTML = '<p class="small muted">Preparing questions…</p>';
+  try {
+    const d = await post(`/api/matches/${id}/interview`);
+    $('#interviewBox').innerHTML = `<div class="box" style="margin-top:8px;white-space:normal">${d.questions.map((q, i) => `<div style="margin-bottom:10px"><b>${i+1}. ${esc(q.q)}</b>
+      <div class="small muted">They're checking: ${esc(q.why || '')}</div><div class="small">💡 ${esc(q.tip || '')}</div></div>`).join('')}</div>`;
+  } catch (e) { $('#interviewBox').innerHTML = `<div class="box">${esc(e.message)}</div>`; }
+}
+const saveLetter = id => guarded(async () => { await patch('/api/matches/'+id, {cover_letter: $('#letter').value}); toast('Saved') });
+const rewrite = id => guarded(async () => { toast('Rewriting…'); $('#letter').value = (await post(`/api/matches/${id}/letter`)).cover_letter });
+const approveOne = id => guarded(async () => { await saveLetter(id); await post('/api/matches/approve', {ids:[id]}); closeDrawer(); toast('Approved — the extension will apply'); refreshAll() });
+const retry = id => guarded(async () => { await post('/api/matches/retry', {ids:[id]}); closeDrawer(); toast('Queued again'); refreshAll() });
+const setStatus = (id, status) => guarded(async () => { await patch('/api/matches/'+id, {status}); closeDrawer(); refreshAll() });
+
+// ---------------------------------------------------------------- profile
+const PF = [['full_name','Full name (used in applications)'],['email','Email for applications'],['phone','Phone'],['location','City, country'],
+  ['linkedin_url','LinkedIn URL'],['website','Website / portfolio'],['current_company','Current company'],['years_experience','Years of experience'],
+  ['expected_salary','Expected salary'],['notice_period','Notice period'],['nationality','Nationality'],['needs_sponsorship','Need visa sponsorship? (Yes/No)'],
+  ['willing_to_relocate','Willing to relocate? (Yes/No)'],['availability','Available from'],['expected_rate','Freelance rate (optional)'],['headline','Headline']];
+async function renderProfile(){
+  const p = await api('/api/me/profile');
+  window._p = p;
+  $('#view').innerHTML = `<div class="grid2" style="grid-template-columns:2fr 1fr;align-items:start"><div>
+    <div class="card"><h3>1 · Your CV</h3><p class="muted small">PDF, DOCX or TXT, up to 5 MB. Stored encrypted. AI extracts your skills and the roles to target.</p>
+      <div class="row"><input type="file" id="cv" accept=".pdf,.docx,.txt" style="max-width:320px"><button onclick="uploadCv()">Upload & analyse</button>
+      ${ME.has_cv?`<a href="/api/me/cv">Download current CV (${esc(ME.cv_name)})</a>`:''}</div></div>
+    <div class="card"><div class="row"><h3 style="margin:0;flex:1">Job preferences</h3><button class="ghost small" onclick="openQuestionnaire()">Edit</button></div>
+      <div id="prefSummary" class="small muted" style="margin-top:6px">Loading…</div></div>
+    <div class="card"><h3>2 · What to search for</h3>
+      <label>Job titles to search (comma separated)</label><input data-k="search_titles" data-list value="${esc((p.search_titles||p.target_titles||[]).join(', '))}">
+      <label>Locations (comma separated — include "Remote" if you want remote jobs)</label><input data-k="search_locations" data-list value="${esc((p.search_locations||[]).join(', '))}" placeholder="Saudi Arabia, United Arab Emirates, Remote">
+      <div class="grid2"><div><label>Skip jobs with these words in the title</label><input data-k="exclude_keywords" data-list value="${esc((p.exclude_keywords||[]).join(', '))}" placeholder="intern, junior"></div>
+      <div><label>Minimum match score to show (0-100)</label><input data-k="min_score" type="number" value="${esc(p.min_score||60)}"></div></div>
+      <label>Open to</label><div class="row">${['full-time','contract','freelance','remote'].map(o=>`<label style="margin:0;font-weight:400"><input type="checkbox" style="width:auto" data-open="${o}" ${(p.open_to||[]).includes(o)?'checked':''}> ${o}</label>`).join('')}</div></div>
+    <div class="card"><h3>3 · Details for application forms</h3><div class="grid2">${PF.map(([k,l])=>`<div><label>${l}</label><input data-k="${k}" value="${esc(p[k]??'')}"></div>`).join('')}</div>
+      <label>Skills (comma separated)</label><textarea data-k="skills" data-list rows="3">${esc((p.skills||[]).join(', '))}</textarea>
+      <label>Short summary</label><textarea data-k="summary" rows="3">${esc(p.summary||'')}</textarea>
+      <div style="margin-top:12px"><button onclick="saveProfile()">Save profile</button></div></div>
+    <div class="card"><h3>4 · Saved answers to application questions</h3>
+      <p class="small muted">When a form asks something new, the extension answers from your CV and saves it here, so the same question is
+        never asked twice. Check them — they are sent in your name.</p><div id="answers" class="small muted">Loading…</div></div>
+  </div><div><div id="adSide"></div>
+    ${ME.consents.talent_pool ? '<div class="card small">✅ You are in the <b>Barmageyat talent pool</b>. Keep your profile fresh to be considered for paid IT projects.</div>'
+      : '<div class="card small">💼 Want paid IT and outsourcing projects? Join the <b>Barmageyat talent pool</b> in <a href="#" onclick="go(\'settings\');return false">Settings</a>.</div>'}
+  </div></div>`;
+  renderAd('sidebar_card', $('#adSide'), 'card');
+  loadAnswers(); loadPrefSummary();
+}
+async function loadPrefSummary(){
+  const {options: o, answers: a} = await api('/api/questionnaire');
+  $('#prefSummary').innerHTML = !a ? 'Not answered yet — <a href="#" onclick="openQuestionnaire();return false">answer 6 quick questions</a> to get better matches.' :
+    `<b>${esc(a.desired_titles.join(', '))}</b> · ${esc(o.levels[a.level] || '')}<br>
+     ${a.work_modes.map(m => esc(o.work_modes[m].split(' · ')[0])).join(' / ')} · ${esc(a.target_countries.join(', ') || 'anywhere')}<br>
+     ${a.salary_amount ? `Expected: ${Number(a.salary_amount).toLocaleString()} ${esc(a.salary_currency)} ${a.salary_period === 'yearly' ? 'per year' : 'per month'} · ` : ''}${esc(o.availability[a.availability] || '')}`;
+}
+
+// ---------------------------------------------------------------- questionnaire
+const CUR_BY_COUNTRY = {'Saudi Arabia':'SAR','United Arab Emirates':'AED','Qatar':'QAR','Kuwait':'KWD','Bahrain':'BHD','Oman':'OMR',
+  'Egypt':'EGP','Jordan':'JOD','United Kingdom':'GBP','Germany':'EUR','Netherlands':'EUR','Ireland':'EUR','United States':'USD',
+  'Canada':'CAD','Australia':'AUD','Malaysia':'MYR','Singapore':'SGD','Turkey':'TRY'};
+function closeModal(){ $('#modalBg').style.display = 'none' }
+async function openQuestionnaire(){
+  const {options: o, answers} = await api('/api/questionnaire');
+  const prof = await api('/api/me/profile');
+  const a = answers || {work_modes: [], employment_types: ['full-time'], target_countries: [], desired_titles: (prof.target_titles || []).slice(0, 3),
+    current_country: o.countries.includes(ME.country) ? ME.country : '', salary_period: 'monthly'};
+  const chips = (name, opts, sel) => Object.entries(opts).map(([k, l]) => `<label class="pill" style="padding:6px 10px;margin:3px;cursor:pointer;font-size:13px">
+    <input type="checkbox" name="${name}" value="${esc(k)}" ${sel.includes(k) ? 'checked' : ''} style="width:auto;margin-right:4px">${esc(l)}</label>`).join('');
+  const sel = (id, opts, v, blank) => `<select id="${id}">${blank ? `<option value="">${blank}</option>` : ''}${Object.entries(opts).map(([k, l]) =>
+    `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const arr2obj = arr => Object.fromEntries(arr.map(x => [x, x]));
+  $('#modal').innerHTML = `<h2 style="margin-top:0">What are you looking for? <span class="muted" style="font-size:15px">· ماذا تبحث عنه؟</span></h2>
+    <p class="small muted">About a minute. Your answers tune your job matches. They're also used, only as anonymous group totals, for job-market statistics.</p>
+    <label>1 · Job title(s) you want — up to 3, comma separated · المسمى الوظيفي</label><input id="q_titles" value="${esc(a.desired_titles.join(', '))}" placeholder="e.g. IT Operations Manager, DevOps Engineer">
+    <label>Seniority · المستوى</label>${sel('q_level', o.levels, a.level, 'Choose…')}
+    <label>2 · Work type · نوع العمل</label><div>${chips('q_mode', o.work_modes, a.work_modes)}</div>
+    <label>3 · Employment type · نوع التوظيف</label><div>${chips('q_emp', o.employment, a.employment_types)}</div>
+    <label>4 · Countries you want to work in · الدول</label><div style="max-height:130px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px">${chips('q_ctry', arr2obj(o.countries), a.target_countries)}</div>
+    <label>Where do you live now? · بلد الإقامة</label>${sel('q_cur', arr2obj(o.countries), a.current_country, 'Choose…')}
+    <label>5 · Expected salary (optional) · الراتب المتوقع (اختياري)</label>
+    <div class="row"><input id="q_sal" type="number" min="0" step="100" value="${esc(a.salary_amount ?? '')}" placeholder="Amount" style="max-width:170px">
+      ${sel('q_cur$', arr2obj(o.currencies), a.salary_currency || CUR_BY_COUNTRY[a.current_country] || 'USD').replace('id="q_cur$"', 'id="q_ccy" style="max-width:110px"')}
+      ${sel('q_per', o.salary_periods, a.salary_period || 'monthly').replace('<select', '<select style="max-width:150px"')}</div>
+    <div class="grid2"><div><label>6 · When can you start? · متى يمكنك البدء</label>${sel('q_avail', o.availability, a.availability, 'Choose…')}</div>
+      <div><label>Willing to relocate? · الانتقال لبلد آخر</label>${sel('q_rel', {yes: 'Yes', maybe: 'Maybe', no: 'No'}, a.relocate, 'Choose…')}</div></div>
+    <div class="row" style="margin-top:16px"><button onclick="saveQuestionnaire()">Save</button><button class="ghost" onclick="closeModal()">Later</button></div>`;
+  $('#q_cur').onchange = e => { if (!$('#q_sal').value && CUR_BY_COUNTRY[e.target.value]) $('#q_ccy').value = CUR_BY_COUNTRY[e.target.value] };
+  $('#modalBg').style.display = 'flex';
+}
+const checked = name => $$(`input[name=${name}]:checked`).map(x => x.value);
+const saveQuestionnaire = () => guarded(async () => {
+  await put('/api/me/preferences', {desired_titles: $('#q_titles').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 3),
+    level: $('#q_level').value, work_modes: checked('q_mode'), employment_types: checked('q_emp'), target_countries: checked('q_ctry'),
+    current_country: $('#q_cur').value, salary_amount: $('#q_sal').value, salary_currency: $('#q_ccy').value, salary_period: $('#q_per').value,
+    availability: $('#q_avail').value, relocate: $('#q_rel').value});
+  closeModal(); toast('Thanks — your matches will now follow these preferences'); await loadMe(); if (tab === 'profile') renderProfile();
+});
+async function loadAnswers(){
+  window._ans = await api('/api/me/answers');
+  const e = Object.entries(window._ans);
+  $('#answers').innerHTML = e.length ? e.map(([k, v]) => `<div style="margin-bottom:8px"><label style="margin:0">${esc(v.question)}</label>
+    <div class="row"><input data-ans="${esc(k)}" value="${esc(v.answer)}" style="flex:1"><button class="ghost small" onclick="delAnswer('${esc(k)}')">✕</button></div></div>`).join('')
+    + '<button class="ghost small" onclick="saveAnswers()">Save answers</button>' : 'No saved answers yet.';
+}
+const saveAnswers = () => guarded(async () => { $$('[data-ans]').forEach(el => window._ans[el.dataset.ans].answer = el.value);
+  await put('/api/me/answers', window._ans); toast('Answers saved') });
+const delAnswer = k => guarded(async () => { delete window._ans[k]; await put('/api/me/answers', window._ans); loadAnswers() });
+
+// ---------------------------------------------------------------- CV check & skills (no AI — free)
+async function renderSkills(){
+  $('#view').innerHTML = '<div class="card muted">Analysing…</div>';
+  const d = await api('/api/me/insights');
+  if (!d.has_cv) { $('#view').innerHTML = '<div class="card">Upload your CV in <b>Profile & CV</b> first.</div>'; return; }
+  const cv = d.cv, g = d.gaps;
+  const col = cv.score >= 85 ? 'var(--ok)' : cv.score >= 70 ? '#2563eb' : cv.score >= 50 ? 'var(--warn)' : 'var(--bad)';
+  const bar = pct => `<div style="background:#eef1f6;border-radius:6px;height:8px;width:140px;display:inline-block;vertical-align:middle">
+    <div style="background:var(--accent);height:8px;border-radius:6px;width:${Math.min(100, pct)}%"></div></div>`;
+  $('#view').innerHTML = `<div class="grid2" style="grid-template-columns:3fr 2fr;align-items:start"><div>
+    <div class="card"><div class="row"><div style="font-size:42px;font-weight:800;color:${col}">${cv.score}</div>
+      <div><h3 style="margin:0">CV check · ${esc(cv.grade)}</h3><div class="small muted">How recruiters and ATS filters will see your CV (${cv.words} words)</div></div></div>
+      ${cv.notes.map(n => `<div class="box" style="margin-top:10px;background:#fffbeb;border-color:#fde68a">${esc(n)}</div>`).join('')}
+      <div style="margin-top:12px">${cv.checks.map(c => `<div style="padding:10px 0;border-top:1px solid var(--line)">
+        <div class="row"><span>${c.ok ? '✅' : '⚠️'}</span><b style="flex:1">${esc(c.label)}</b><span class="small muted">${c.points}/${c.max}</span></div>
+        ${c.tip ? `<div class="small" style="margin:4px 0 0 28px">${esc(c.tip)}</div>` : ''}
+        ${c.examples.length ? `<ul class="small muted" style="margin:4px 0 0 12px">${c.examples.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div></div>
+    <div class="card"><h3>📊 Skills employers ask for</h3>
+      <p class="small muted">${g.enough_data ? `Based on <b>${g.jobs_analyzed}</b> jobs you matched${g.coverage != null ? ` — you cover on average <b>${g.coverage}%</b> of the skills they list` : ''}.`
+        : `Based on ${g.jobs_analyzed} jobs so far — results get better as more matches arrive.`}</p>
+      ${g.gaps.length ? `<p class="small"><b>Do you have these?</b> Many "gaps" are skills people simply forgot to write down.</p>
+      <table><tbody>${g.gaps.map(x => `<tr><td><b>${esc(x.skill)}</b><div class="small muted">in ${x.pct}% of your jobs (${x.jobs})</div></td><td>${bar(x.pct)}</td>
+        <td style="text-align:right;white-space:nowrap"><button class="small ok" onclick="skillAct('${esc(x.skill)}','have')">I have this</button>
+        <button class="small ghost" onclick="skillAct('${esc(x.skill)}','learning')">Learn it</button>
+        <button class="small ghost" onclick="skillAct('${esc(x.skill)}','ignore')" title="Not relevant to me">✕</button></td></tr>`).join('')}</tbody></table>`
+        : '<div class="small muted">No clear gaps — nice. Keep your profile up to date.</div>'}
+      ${g.strengths.length ? `<label>Your strengths (most requested skills you have)</label>${g.strengths.map(x => `<span class="tag">${esc(x.skill)} · ${x.pct}%</span>`).join('')}` : ''}</div>
+  </div><div>
+    <div class="card"><h3>🎓 My learning plan</h3>
+      ${g.learning_plan.length ? g.learning_plan.map(p => `<div style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row"><b style="flex:1">${esc(p.skill)}</b><span class="small muted">${p.pct}% of jobs</span></div>
+        <ul class="small" style="margin:6px 0 6px 16px;padding:0">${p.resources.map(r => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.kind === 'cert' ? ' <span class="pill">certification</span>' : ''}</li>`).join('')}</ul>
+        <button class="small ok" onclick="skillAct('${esc(p.skill)}','have')">✓ I've learned it</button>
+        <button class="small ghost" onclick="skillAct('${esc(p.skill)}','reset')">Remove</button></div>`).join('')
+        : '<p class="small muted">Click <b>Learn it</b> on a missing skill to get free courses and the certifications that matter.</p>'}</div>
+    <div class="card" id="salaryCard"><h3>💰 Salary benchmark</h3><div class="small muted">Loading…</div></div>
+    <div id="adSkills"></div></div></div>`;
+  renderAd('sidebar_card', $('#adSkills'), 'card');
+  loadSalary();
+}
+async function loadSalary(){
+  const d = await api('/api/me/salary-insights'), money = v => '$' + Number(v).toLocaleString();
+  let html = '<h3>💰 Salary benchmark</h3>';
+  if (d.needs_preferences) html += '<p class="small muted">Answer the <a href="#" onclick="openQuestionnaire();return false">job-preferences questions</a> to compare your expected salary.</p>';
+  else if (!d.family) html += `<p class="small muted">Not enough people in ${esc(d.role_family)} have shared a salary yet (we need at least ${d.min_group_size}).</p>`;
+  else {
+    html += `<p class="small muted">Expected salaries (USD/month) from people looking for ${esc(d.role_family)} roles — anonymous, ${d.family.n} answers.</p>
+      <div class="row"><div><div class="small muted">Median</div><b style="font-size:20px">${money(d.family.median)}</b></div>
+      ${d.full ? `<div><div class="small muted">Middle 50%</div><b>${money(d.family.p25)} – ${money(d.family.p75)}</b></div>` : ''}
+      ${d.your_expectation_usd ? `<div><div class="small muted">You</div><b>${money(d.your_expectation_usd)}</b></div>` : ''}</div>`;
+    if (d.full) {
+      if (d.by_level) html += `<p class="small">At your level (${esc(d.level)}): median <b>${money(d.by_level.median)}</b> (${money(d.by_level.p25)} – ${money(d.by_level.p75)})</p>`;
+      html += d.by_country.map(c => `<div class="small">${esc(c.country)}: median <b>${money(c.median)}</b> (${money(c.p25)} – ${money(c.p75)})</div>`).join('');
+    } else html += '<p class="small">See the range for your level and each target country with <a href="#" onclick="go(\'plan\');return false">Pro</a>.</p>';
+  }
+  $('#salaryCard').innerHTML = html;
+}
+const skillAct = (skill, action) => guarded(async () => {
+  const r = await post('/api/me/skills', {skill, action});
+  toast(action === 'have' ? `Added ${skill} — ${r.rescored} job scores updated` : action === 'learning' ? `${skill} added to your learning plan` : 'Saved');
+  renderSkills();
+});
+const uploadCv = () => guarded(async () => {
+  const f = $('#cv').files[0]; if (!f) return toast('Choose a file');
+  const fd = new FormData(); fd.append('file', f); toast('Analysing your CV…');
+  const r = await fetch('/api/me/cv', {method:'POST', body: fd}); const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Upload failed');
+  toast('CV analysed ✔'); await loadMe(); renderProfile(); if (!ME.has_preferences) setTimeout(openQuestionnaire, 600);
+});
+const saveProfile = () => guarded(async () => {
+  const p = {...window._p};
+  $$('[data-k]').forEach(el => { p[el.dataset.k] = el.hasAttribute('data-list') ? el.value.split(',').map(s=>s.trim()).filter(Boolean) : el.value });
+  p.open_to = $$('[data-open]').filter(x=>x.checked).map(x=>x.dataset.open);
+  await put('/api/me/profile', p); toast('Profile saved');
+});
+
+// ---------------------------------------------------------------- plan & billing
+const FEATURE_TEXT = {interview_prep: 'Interview preparation for every job', salary_insights_full: 'Full salary benchmarks for your level and countries',
+  priority_refresh: 'Find new jobs up to 20 times a day'};
+let PADDLE_READY = null;
+function loadPaddle(cfg){
+  if (PADDLE_READY) return PADDLE_READY;
+  PADDLE_READY = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
+    sc.onload = () => { try {
+      if (cfg.environment === 'sandbox') Paddle.Environment.set('sandbox');
+      Paddle.Initialize({token: cfg.token, eventCallback: ev => { if (ev.name === 'checkout.completed') waitForPro(); }});
+      res(); } catch (e) { rej(e) } };
+    sc.onerror = rej; document.head.appendChild(sc);
+  });
+  return PADDLE_READY;
+}
+async function waitForPro(){
+  toast('Payment received — activating Pro…');
+  for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 3000)); await loadMe(); if (ME.plan === 'pro') { toast('⭐ Pro is active — thank you!'); return renderPlan(); } }
+  toast('Still activating — refresh in a minute. If it doesn\'t appear, contact support.');
+}
+async function renderPlan(){
+  const {summary: s, plans, checkout: co} = await api('/api/billing');
+  const bar = (used, max) => `<div style="background:#eef1f6;border-radius:5px;height:7px;margin-top:4px"><div style="background:var(--accent);height:7px;border-radius:5px;width:${Math.min(100, 100*used/Math.max(1,max))}%"></div></div>`;
+  const li = p => [`${p.limits.ai_scores_per_day} AI match scores a day`, `${p.limits.ai_letters_per_month} AI cover letters a month (up to ${p.limits.ai_letters_per_day} a day)`,
+    `${p.limits.ai_calls_per_day} AI actions a day`,
+    `Auto-apply to ${p.limits.applications_per_day} jobs a day`, ...(p.features || []).map(f => FEATURE_TEXT[f] || f)];
+  $('#view').innerHTML = `<div class="grid2" style="align-items:start"><div>
+    <div class="card"><h3>Your plan: ${esc(s.plan_name)} ${s.plan === 'pro' ? '⭐' : ''}</h3>
+      ${s.status && s.provider !== 'manual' ? `<div class="small muted">Status: ${esc(s.status)}${s.period_end ? ` · ${s.cancel_at_period_end ? 'ends' : 'renews'} ${esc(s.period_end.slice(0,10))}` : ''}</div>` : ''}
+      ${s.provider === 'manual' && s.plan !== 'free' ? `<div class="small muted">Complimentary until ${esc((s.period_end || '').slice(0,10))}</div>` : ''}
+      <div style="margin-top:12px" class="small">AI cover letters this month: <b>${s.letters_used_this_month} / ${s.limits.ai_letters_per_month}</b>${bar(s.letters_used_this_month, s.limits.ai_letters_per_month)}</div>
+      <div style="margin-top:10px" class="small">AI cover letters today: <b>${s.letters_used_today} / ${s.limits.ai_letters_per_day}</b>${bar(s.letters_used_today, s.limits.ai_letters_per_day)}</div>
+      <div style="margin-top:10px" class="small">AI actions left today: <b>${ME.ai_left_today ?? '∞'}</b></div>
+      <div style="margin-top:10px" class="small">Applications today: <b>${s.applied_today} / ${s.limits.applications_per_day}</b>${bar(s.applied_today, s.limits.applications_per_day)}</div>
+      <p class="small muted">After your AI letters or AI actions run out you still get keyword match scores and a good template letter you can edit. Limits reset every day. With your own free AI key (Settings), AI limits are as on Pro.</p>
+      ${s.provider && s.provider !== 'manual' ? '<button class="ghost" onclick="manageBilling()">Manage billing, invoices or cancel</button>' : ''}</div>
+  </div><div>
+    ${s.plan === 'pro' ? '' : `<div class="card" style="border:2px solid var(--accent)"><h3>Upgrade to Pro</h3><ul class="small">${li(plans.pro).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      ${co.enabled ? co.prices.filter(p => p.plan === 'pro').map(p => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:10px 0">
+          <div><b>${esc(p.label)}</b><div class="small muted">${esc(p.note)}</div><div class="small" id="pp_${esc(p.key)}"></div></div>
+          <button onclick="checkout('${esc(p.price_id)}')">Choose</button></div>`).join('')
+        : '<p class="small muted">Paid plans are coming soon.</p>'}
+      <p class="small muted">Secure checkout by Paddle, our reseller. Prices in your currency, including VAT. Cancel any time.</p></div>`}
+    <div class="card"><h3>Free plan</h3><ul class="small">${li(plans.free).map(x => `<li>${esc(x)}</li>`).join('')}<li>CV check, skill gaps & learning plan</li><li>Privacy controls, data export & deletion — always free</li></ul></div>
+  </div></div>`;
+  window._co = co;
+  if (co.enabled && s.plan !== 'pro') {
+    try {
+      await loadPaddle(co);
+      for (const p of co.prices) {  // localized price per country (set price overrides in Paddle)
+        Paddle.PricePreview({items: [{priceId: p.price_id, quantity: 1}]}).then(r => {
+          const el = document.getElementById('pp_' + p.key); if (el) el.textContent = r.data.details.lineItems[0].formattedTotals.total;
+        }).catch(() => {});
+      }
+    } catch (e) { /* checkout script blocked: buttons will retry */ }
+  }
+}
+const checkout = priceId => guarded(async () => {
+  const co = window._co; await loadPaddle(co);
+  Paddle.Checkout.open({items: [{priceId, quantity: 1}], customer: {email: co.email}, customData: co.custom_data,
+    settings: {displayMode: 'overlay', locale: document.documentElement.lang || 'en'}});
+});
+const manageBilling = () => guarded(async () => { const {url} = await post('/api/billing/portal'); window.open(url, '_blank', 'noopener') });
+
+// ---------------------------------------------------------------- settings
+async function renderSettings(){
+  const {items} = await api('/api/consents/texts');
+  const c = ME.consents;
+  $('#view').innerHTML = `
+  <div class="card"><h3>🧩 Browser extension</h3>
+    <p class="muted small">The free ApplyOver extension fills and submits the applications you approve, right in your own Chrome or Edge.</p>
+    <ol class="small"><li><a href="/static/applyover-extension.zip">Download the extension</a> and unzip it.</li>
+      <li>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and pick the unzipped folder.</li>
+      <li>Click <b>Create connection code</b> below and paste it into the extension.</li></ol>
+    <div class="row"><button onclick="newToken()">Create connection code</button><code id="tok" style="font-size:13px"></code></div>
+    <p class="small muted">Creating a new code disconnects any extension using the old one.</p></div>
+
+  <div class="card"><h3>🔐 Privacy choices</h3>
+    <label class="consent" style="font-weight:400;color:var(--text);font-size:14px"><input type="checkbox" checked disabled><div><b>Required:</b> ${esc(items.service.en)}<div class="ar">${esc(items.service.ar)}</div>
+      <div class="small muted">To withdraw this, delete your account below.</div></div></label>
+    <label class="consent" style="font-weight:400;color:var(--text);font-size:14px"><input type="checkbox" id="c_talent_pool" ${c.talent_pool?'checked':''} onchange="saveConsent('talent_pool', this.checked)"><div>${esc(items.talent_pool.en)}<div class="ar">${esc(items.talent_pool.ar)}</div></div></label>
+    <label class="consent" style="font-weight:400;color:var(--text);font-size:14px"><input type="checkbox" id="c_marketing" ${c.marketing?'checked':''} onchange="saveConsent('marketing', this.checked)"><div>${esc(items.marketing.en)}<div class="ar">${esc(items.marketing.ar)}</div></div></label>
+    <a href="#" class="small" onclick="showHistory();return false">View my consent history</a><div id="hist"></div></div>
+
+  <div class="card"><h3>🤖 AI</h3>
+    <p class="small muted">${ME.own_ai ? `Using <b>your own ${esc(ME.ai_provider)} key</b> — no daily limit.` :
+      `Using the shared free AI: <b>${ME.ai_left_today ?? 0}</b> AI actions left today. Add your own free key for unlimited use:
+       <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini</a> or <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq</a>.`}</p>
+    <div class="row"><select id="prov" style="max-width:160px"><option value="gemini">Gemini</option><option value="groq">Groq</option></select>
+      <input id="aikey" type="password" placeholder="Paste API key" style="max-width:320px"><button onclick="saveAi()">Save key</button>
+      ${ME.own_ai?'<button class="ghost" onclick="clearAi()">Remove my key</button>':''}</div>
+    <p class="small muted">Your key is stored encrypted and used only for your own account.</p></div>
+
+  <div class="card"><h3>👤 Account</h3>
+    <div class="grid3"><div><label>Current password</label><input id="pw0" type="password"></div><div><label>New password</label><input id="pw1" type="password"></div>
+      <div style="align-self:end"><button class="ghost" onclick="changePw()">Change password</button></div></div>
+    <div class="row" style="margin-top:16px"><a class="btn ghost" href="/api/me/export">⬇ Download all my data</a>
+      <button class="bad" onclick="deleteAccount()">Delete my account</button></div>
+    <p class="small muted">Deleting removes your account, CV, profile, applications history and consent records permanently.</p></div>`;
+}
+const newToken = () => guarded(async () => { const {token} = await post('/api/me/ext-token');
+  $('#tok').textContent = token; navigator.clipboard?.writeText(token); toast('Copied — paste it into the extension'); loadMe() });
+const saveConsent = (purpose, val) => guarded(async () => { ME.consents = await put('/api/me/consents', {[purpose]: val}); toast('Saved') });
+const showHistory = () => guarded(async () => { const h = await api('/api/me/consents/history');
+  $('#hist').innerHTML = `<table style="margin-top:8px"><tr><th>When (UTC)</th><th>Purpose</th><th>Choice</th><th>Wording version</th></tr>
+   ${h.map(r=>`<tr><td class="small">${esc(r.created_at)}</td><td>${esc(r.purpose)}</td><td>${r.granted?'✅ yes':'— no'}</td><td class="small">${esc(r.version)}</td></tr>`).join('')}</table>` });
+const saveAi = () => guarded(async () => { await put('/api/me/ai', {provider: $('#prov').value, api_key: $('#aikey').value}); toast('Key saved'); await loadMe(); renderSettings() });
+const clearAi = () => guarded(async () => { await del('/api/me/ai'); await loadMe(); renderSettings() });
+const changePw = () => guarded(async () => { await post('/api/me/password', {current: $('#pw0').value, new: $('#pw1').value}); toast('Password changed') });
+const deleteAccount = () => guarded(async () => {
+  const pw = prompt('This permanently deletes your account and all your data.\nType your password to confirm:'); if (!pw) return;
+  await post('/api/me/delete', {password: pw}); location.href = '/';
+});
+
+const refreshJobs = () => guarded(async () => { const r = await post('/api/me/refresh'); toast(r.started ? 'Looking for matches… they appear here shortly' : r.message); loadStats() });
+async function refreshAll(){ await loadStats(); if (!['profile','settings','skills','plan'].includes(tab)) render() }
+
+(async () => {
+  await loadMe();
+  if (!ME.has_cv) tab = 'profile';
+  if (new URLSearchParams(location.search).get('welcome')) toast('Welcome! Start by uploading your CV.');
+  renderTabs(); await loadStats(); render(); renderAd('dashboard_banner', $('#adBanner'));
+  setInterval(() => { loadStats(); if (['queue'].includes(tab) && !$('#drawer').classList.contains('open')) render() }, 10000);
+})();
+</script>
+</body>
+</html>
