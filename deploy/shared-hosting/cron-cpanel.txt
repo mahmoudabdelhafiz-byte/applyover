@@ -1,0 +1,15 @@
+# cPanel > Cron Jobs. Add each line below as a separate job (paste the command part into "Command").
+# Replace 3.11 if you chose another Python version in "Setup Python App".
+# The virtual environment path is shown at the top of the Setup Python App page.
+# Times are the server's time zone (check it in cPanel > Server Information).
+
+# Nightly: fetch jobs, then send AI scoring to Gemini as a half-price batch
+15 2 * * *    cd $HOME/applyover && $HOME/virtualenv/applyover/3.11/bin/python cli.py search  >> $HOME/applyover/data/cron.log 2>&1
+45 2 * * *    cd $HOME/applyover && $HOME/virtualenv/applyover/3.11/bin/python cli.py score   >> $HOME/applyover/data/cron.log 2>&1
+
+# Pick up finished AI scores, and send approved email applications
+*/20 * * * *  cd $HOME/applyover && $HOME/virtualenv/applyover/3.11/bin/python cli.py collect >> $HOME/applyover/data/cron.log 2>&1
+*/30 * * * *  cd $HOME/applyover && $HOME/virtualenv/applyover/3.11/bin/python cli.py email   >> $HOME/applyover/data/cron.log 2>&1
+
+# Daily database backup (kept in data/backups)
+30 3 * * *    cd $HOME/applyover && $HOME/virtualenv/applyover/3.11/bin/python cli.py backup  >> $HOME/applyover/data/cron.log 2>&1

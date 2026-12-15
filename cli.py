@@ -1,5 +1,6 @@
 """Command-line tasks (cron on the VPS or cPanel).
 
+    python cli.py check              # test the server setup (run once after uploading)
     python cli.py search             # fetch the shared job pool for all active users   (daily)
     python cli.py match              # create per-user matches from new pool jobs        (after search)
     python cli.py score              # score new matches: as a half-price Gemini batch when possible   (nightly)
@@ -83,6 +84,9 @@ def create_admin(email: str) -> None:
 def main(argv: list[str]) -> None:
     cmd = argv[1] if len(argv) > 1 else "all"
     db.init_db()
+    if cmd == "check":
+        from app import check
+        sys.exit(check.run())
     if cmd == "gen-keys":
         import secrets
 

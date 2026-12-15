@@ -1,0 +1,13 @@
+# Paste these lines at the VERY TOP of the .htaccess file in the applyover.com document root
+# (above the "# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION BEGIN" block that cPanel adds).
+# They send everyone to https://applyover.com (no www), which keeps SEO signals in one place.
+
+RewriteEngine On
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} ^www\. [NC]
+RewriteRule ^ https://applyover.com%{REQUEST_URI} [L,R=301]
+
+# Never serve private files even if someone guesses a path
+<FilesMatch "^(\.env|.*\.db|.*\.db-wal|.*\.db-shm|config\.yaml)$">
+  Require all denied
+</FilesMatch>

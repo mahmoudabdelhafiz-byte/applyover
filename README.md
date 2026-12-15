@@ -46,8 +46,33 @@ The script installs Python, nginx and certbot, runs the app as a service, and ad
 
 **Email:** for verification, password reset, contacting candidates and email applications, use a transactional email service with a free tier, such as Brevo, Mailjet or Amazon SES. Your shared-hosting mailbox tends to land in spam.
 
-### Small start on MochaHost shared hosting
-The same folder still runs on cPanel. Use **Setup Python App** with startup file `passenger_wsgi.py` and entry point `application`, then add the commands from `deploy/crontab.txt` as cPanel cron jobs. It's fine for the first few hundred users. Move to the VPS as it grows.
+### Start on MochaHost shared hosting (cPanel)
+
+ApplyOver runs fine on shared hosting for the first few hundred active users. The browser extension does the
+form-filling on each user's own computer, so the server only needs Python, SQLite, cron and outbound HTTPS.
+
+1. **Domain and SSL.** Add `applyover.com` in cPanel (Domains) and let AutoSSL issue the certificate.
+2. **Upload the code** to `~/applyover` (outside `public_html`), with SSH: `git clone https://github.com/<you>/applyover ~/applyover`,
+   or upload the zip with File Manager and extract it there.
+3. **Setup Python App** → Create application: Python **3.11** (or 3.12, at least 3.10), Application root `applyover`,
+   Application URL `applyover.com`, Startup file `passenger_wsgi.py`, Entry point `application`. Create.
+4. **Install packages.** Copy the "Enter to the virtual environment" command from the top of that page, run it over SSH,
+   then `pip install -r requirements.txt`. (Without SSH: put `requirements.txt` in the box on the same page and click Run Pip Install.)
+5. **Settings.** `cp .env.example .env`, then `python cli.py gen-keys` and paste both keys into `.env`. Fill in
+   `BASE_URL=https://applyover.com`, `COOKIE_SECURE=1`, the AI key, SMTP and (later) Paddle. Then `chmod 600 .env`.
+6. **Check everything:** `python cli.py check`. Fix any `FAIL` lines (it tests Python, keys, the private data folder,
+   database, outbound access to job sources, the AI key, the email login and Paddle).
+7. **Admin account:** `python cli.py create-admin you@yourcompany.com`, then click **Restart** in Setup Python App.
+8. **.htaccess:** paste `deploy/shared-hosting/htaccess-top.txt` at the top of the domain's `.htaccess` (https + no-www redirect).
+9. **Cron jobs:** add the lines from `deploy/shared-hosting/cron-cpanel.txt` in cPanel → Cron Jobs.
+10. **Email deliverability:** in cPanel → Email Deliverability, make sure SPF and DKIM for `applyover.com` are valid and add
+    a DMARC record (`v=DMARC1; p=none; rua=mailto:...`). If verification emails still land in spam, use a transactional
+    service's SMTP (for example Brevo or Amazon SES) in `.env` instead of the hosting mailbox; no code change needed.
+
+After code updates: `git pull` (or re-upload), `pip install -r requirements.txt` if it changed, then **Restart** the app.
+
+**When to move to the VPS:** the site gets slow, cPanel shows CPU/memory limits being hit (Resource Usage), or you pass a few
+hundred daily active users. The same folder moves as-is (section 1 above); copy the `data/` folder and `.env` with it.
 
 ## 2. Cron jobs (`deploy/crontab.txt`)
 
