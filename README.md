@@ -58,6 +58,8 @@ form-filling on each user's own computer, so the server only needs Python, SQLit
    Application URL `applyover.com`, Startup file `passenger_wsgi.py`, Entry point `application`. Create.
 4. **Install packages.** Copy the "Enter to the virtual environment" command from the top of that page, run it over SSH,
    then `pip install -r requirements.txt`. (Without SSH: put `requirements.txt` in the box on the same page and click Run Pip Install.)
+   cPanel overwrites `passenger_wsgi.py` with its own template when the app is created (or its settings change), which
+   gives "Internal Server Error" (RecursionError in `stderr.log`). Restore it with `git checkout -- passenger_wsgi.py`.
 5. **Settings.** `cp .env.example .env`, then `python cli.py gen-keys` and paste both keys into `.env`. Fill in
    `BASE_URL=https://applyover.com`, `COOKIE_SECURE=1`, the AI key, SMTP and (later) Paddle. Then `chmod 600 .env`.
 6. **Check everything:** `python cli.py check`. Fix any `FAIL` lines (it tests Python, keys, the private data folder,

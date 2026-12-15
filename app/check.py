@@ -59,6 +59,9 @@ def run() -> int:
         _add("FAIL", f"Data folder writable ({d})", str(e))
     if "public_html" in str(d.resolve()):
         _add("FAIL", "Data folder is private", "it is inside public_html: CVs could be downloadable. Move the app or set DATA_DIR")
+    pw = settings.ROOT / "passenger_wsgi.py"
+    if pw.exists() and "a2wsgi" not in pw.read_text(errors="ignore"):
+        _add("FAIL", "passenger_wsgi.py is ApplyOver's", "cPanel replaced it with its template. Run: git checkout -- passenger_wsgi.py")
     env_file = settings.ROOT / ".env"
     if env_file.exists():
         mode = env_file.stat().st_mode & 0o777
