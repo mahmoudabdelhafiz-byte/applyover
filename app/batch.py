@@ -51,9 +51,8 @@ def _model() -> str:
 
 
 def _request(prompt: str) -> dict:
-    return {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "systemInstruction": {"parts": [{"text": SYSTEM}]},
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 500, "responseMimeType": "application/json"}}
+    from .llm import gemini_request
+    return gemini_request(prompt, SYSTEM, 0.1, 500, json_mode=True)
 
 
 # ------------------------------------------------------------------ Gemini Batch API

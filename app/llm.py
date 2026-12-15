@@ -25,6 +25,33 @@ PROVIDERS = {
 }
 
 
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def is_gemini(base_url: str) -> bool:
+    return "generativelanguage.googleapis.com" in (base_url or "")
+
+
+def _model_path(model: str) -> str:
+    return model if model.startswith("models/") else f"models/{model}"
+
+
+def gemini_request(prompt: str, system: str, temperature: float, max_tokens: int, json_mode: bool = False) -> dict:
+    cfg = {"temperature": temperature, "maxOutputTokens": max_tokens}
+    if json_mode:
+        cfg["responseMimeType"] = "application/json"
+    return {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "systemInstruction": {"parts": [{"text": system}]}, "generationConfig": cfg}
+
+
+def gemini_text(resp: dict) -> str:
+    try:
+        parts = resp["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+
+
 class LLM:
     """One logical client over one or more OpenAI-compatible endpoints.
     The shared client tries the primary free provider, then the fallback (e.g. Gemini -> Groq)."""
@@ -73,13 +100,20 @@ class LLM:
         for base, key, model in self.endpoints:
             if LLM._cooldown.get(base, 0) > time.time():
                 continue  # this provider is rate-limited right now: try the next one
-            body = {"model": model, "temperature": temperature, "max_tokens": max_tokens,
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+            gemini = is_gemini(base)
+            if gemini:
+                # Google's own API with the x-goog-api-key header. New AI Studio keys ("AQ." auth keys)
+                # are rejected when sent as "Authorization: Bearer" on the OpenAI-compatible path.
+                url, headers = f"{GEMINI_API}/{_model_path(model)}:generateContent", {"x-goog-api-key": key}
+                body = gemini_request(prompt, system, temperature, max_tokens)
+            else:
+                url, headers = f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}
+                body = {"model": model, "temperature": temperature, "max_tokens": max_tokens,
+                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
             for attempt in range(2):
                 try:
                     self._throttle()
-                    r = httpx.post(f"{base}/chat/completions", json=body, timeout=90,
-                                   headers={"Authorization": f"Bearer {key}"})
+                    r = httpx.post(url, json=body, timeout=90, headers=headers)
                     if r.status_code == 429:
                         if attempt == 0:
                             time.sleep(5)
@@ -88,7 +122,7 @@ class LLM:
                         log.warning("LLM %s rate-limited; switching provider", base)
                         break
                     r.raise_for_status()
-                    return r.json()["choices"][0]["message"]["content"]
+                    return gemini_text(r.json()) if gemini else r.json()["choices"][0]["message"]["content"]
                 except Exception as e:  # noqa: BLE001
                     log.warning("LLM call to %s failed: %s", base, e)
                     time.sleep(2)

@@ -90,12 +90,16 @@ def run() -> int:
 
     if env("LLM_BASE_URL") and env("LLM_API_KEY"):
         try:
-            r = httpx.get(env("LLM_BASE_URL").rstrip("/") + "/models", timeout=20,
-                          headers={"Authorization": f"Bearer {env('LLM_API_KEY')}"})
-            if r.status_code >= 400 and "generativelanguage.googleapis.com" in env("LLM_BASE_URL"):
-                # Gemini's native endpoint gives a clearer answer (and is what the nightly batch uses)
-                r = httpx.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", timeout=20,
-                              headers={"x-goog-api-key": env("LLM_API_KEY")})
+            from .llm import GEMINI_API, _model_path, is_gemini
+            if is_gemini(env("LLM_BASE_URL")):
+                # the same call the app makes: a tiny generateContent with the configured model
+                r = httpx.post(f"{GEMINI_API}/{_model_path(env('LLM_MODEL'))}:generateContent", timeout=30,
+                               headers={"x-goog-api-key": env("LLM_API_KEY")},
+                               json={"contents": [{"parts": [{"text": "Reply with OK"}]}],
+                                     "generationConfig": {"maxOutputTokens": 20}})
+            else:
+                r = httpx.get(env("LLM_BASE_URL").rstrip("/") + "/models", timeout=20,
+                              headers={"Authorization": f"Bearer {env('LLM_API_KEY')}"})
             _add("OK" if r.status_code < 400 else "FAIL", "AI provider key works",
                  f"HTTP {r.status_code}" + ("" if r.status_code < 400 else f": {_err(r)}"))
         except Exception as e:  # noqa: BLE001
