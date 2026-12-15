@@ -578,11 +578,30 @@ def export_data(u: dict = Depends(require_user)):
         "account": {k: u[k] for k in ("email", "display_name", "country", "role", "created_at", "last_login")},
         "profile": prof["data"], "cv_file_name": prof["cv_name"], "cv_text": prof["cv_text"],
         "consent_history": db.consent_history(u["id"]),
+        "feature_interest": db.get_interest(u["id"]),
         "applications": [{k: m[k] for k in ("title", "company", "location", "url", "status", "score", "cover_letter",
                                               "applied_at")} for m in db.list_matches(u["id"], limit=5000)],
     }
     return Response(json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="applyover-my-data.json"'})
+
+
+class InterestIn(BaseModel):
+    feature: str
+    answer: bool
+
+
+@app.get("/api/me/interest")
+def my_interest(u: dict = Depends(require_user)):
+    return db.get_interest(u["id"])
+
+
+@app.post("/api/me/interest")
+def save_interest(body: InterestIn, u: dict = Depends(require_user)):
+    if body.feature not in db.INTEREST_FEATURES:
+        raise HTTPException(400, "Unknown feature")
+    db.set_interest(u["id"], body.feature, body.answer)
+    return {"ok": True}
 
 
 class DeleteAccount(BaseModel):
@@ -1105,6 +1124,8 @@ def admin_overview(a: dict = Depends(require_admin)):
     o["talent_pool"] = len(db.users_with_consent("talent_pool"))
     o["marketing"] = len(db.users_with_consent("marketing"))
     o["runs"] = db.list_runs(None, 10)
+    o["interest"] = db.interest_summary("cv_review") | {
+        f"{'yes' if k == 'interested' else k}_target": v for k, v in (load_config().get("cv_review_trigger") or {"interested": 150, "active": 500}).items()}
     lim = load_config()["limits"]
     o["ai"] = {"today": db.ai_calls_global_today(), "cap": lim["ai_calls_global_per_day"],
                "per_user": lim["ai_calls_per_user_per_day"], "top_users": db.ai_top_users_today(),

@@ -17,6 +17,9 @@ limits:   # per-plan limits (AI scores, letters, applications) are under plans: 
   cv_uploads_per_day: 5
   score_batch_per_user: 15
 
+# "CV Review community" — build it when either number is reached (shown in Admin -> Overview)
+cv_review_trigger: {interested: 150, active: 500}   # "yes" answers, active users in the last 30 days
+
 # Nightly AI match scoring through the Gemini Batch API: half price, results usually within minutes to hours.
 # Needs the shared key to be Gemini (LLM_BASE_URL = generativelanguage.googleapis.com). Otherwise scoring is instant.
 ai_batch:

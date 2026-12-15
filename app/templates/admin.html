@@ -42,6 +42,12 @@ async function overview(){
       <label style="margin-top:12px">Nightly batch scoring (half price): ${o.ai.batch_on ? '<span class="pill">on</span>' : '<span class="pill warn">off — shared key is not Gemini or ai_batch.enabled is false</span>'}</label>
       ${o.ai.batches.length ? `<table><tr><th>Sent (UTC)</th><th>State</th><th>Jobs</th><th>Scored</th></tr>${o.ai.batches.map(b=>`<tr><td class="small">${esc(b.created_at)}</td>
         <td><span class="pill">${esc((b.state||'').replace(/^(JOB|BATCH)_STATE_/,'').toLowerCase())}</span></td><td>${b.requests}</td><td>${b.finished_at ? b.ok : '…'}</td></tr>`).join('')}</table>` : '<div class="small muted">No batches yet.</div>'}</div>
+    <div class="card"><h3>Demand for "CV Review" community</h3>
+      ${(() => { const i = o.interest, p = (n, t) => `<div style="background:#eef1f6;border-radius:6px;height:8px;margin:4px 0 10px"><div style="background:${n>=t?'var(--ok)':'var(--accent)'};height:8px;border-radius:6px;width:${Math.min(100,100*n/t)}%"></div></div>`;
+        return `<div class="grid2"><div><div class="small">Said yes: <b>${i.yes}</b> of ${i.yes + i.no} answers (target ${i.yes_target})</div>${p(i.yes, i.yes_target)}</div>
+          <div><div class="small">Active users, last 30 days: <b>${i.active_users_30_days}</b> (target ${i.active_target})</div>${p(i.active_users_30_days, i.active_target)}</div></div>
+          <div class="small muted">Yes in the last 30 days: ${i.yes_last_30_days}. In the talent pool (possible early reviewers): ${i.yes_in_talent_pool}.
+          ${(i.yes >= i.yes_target || i.active_users_30_days >= i.active_target) ? '<b style="color:var(--ok)">Target reached: time to build it.</b>' : 'Build it when either bar is full.'}</div>` })()}</div>
     <div class="card"><h3>Background tasks</h3><p class="small muted">These run automatically from cron. Use the buttons to run one now.</p>
       <div class="row">${['search','score','collect','email'].map(t=>`<button class="ghost" onclick="runTask('${t}')">Run ${t}</button>`).join('')}</div>
       <table style="margin-top:12px"><tr><th>#</th><th>Task</th><th>Started (UTC)</th><th>Status</th><th>Summary</th></tr>

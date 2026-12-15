@@ -324,3 +324,10 @@ Users who add their own AI key get Pro-level AI limits. Activity is tracked in `
   `max_wait_hours` a stuck batch is cancelled.
 - Settings: `config.yaml` → `ai_batch` (enabled, max_requests, max_wait_hours). Status: Admin → Overview.
 - **Update your crontab** from `deploy/crontab.txt`: `score` once a night instead of every 15 minutes, plus `collect`.
+
+## 6j. Demand check for a future "CV Review" community
+
+The CV check page asks users once whether they'd use an anonymous CV Review community (Yes / Not for me; they can change
+their answer). Admin → Overview shows the counts against the build targets in `config.yaml` → `cv_review_trigger`
+(150 "yes" answers or 500 active users in 30 days). Admins see counts only, never who answered. Answers are included in
+the user's data export and removed when they delete their account.

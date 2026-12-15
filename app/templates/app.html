@@ -229,6 +229,19 @@ const saveAnswers = () => guarded(async () => { $$('[data-ans]').forEach(el => w
   await put('/api/me/answers', window._ans); toast('Answers saved') });
 const delAnswer = k => guarded(async () => { delete window._ans[k]; await put('/api/me/answers', window._ans); loadAnswers() });
 
+// ---------------------------------------------------------------- interest in a future "CV Review" community
+async function renderInterest(){
+  const box = $('#cvr-interest'); if (!box) return;
+  const mine = await api('/api/me/interest'), a = mine.cv_review;
+  box.innerHTML = a === undefined ? `<h3 style="margin-top:0">Want a second opinion on your CV?</h3>
+      <p class="small">We're thinking about adding <b>CV Review</b>: post your CV <b>anonymously</b> (name, contact details and employers hidden)
+      and get advice from other job seekers and recruiters. Would you use it?</p>
+      <div class="row"><button onclick="answerInterest(true)">Yes, I'd use it</button><button class="ghost" onclick="answerInterest(false)">Not for me</button></div>`
+    : `<div class="row small"><span style="flex:1">${a ? "Thanks! If we build CV Review, you'll see it here first." : "Got it, thanks for telling us."}</span>
+      <button class="ghost small" onclick="answerInterest(${!a})">${a ? "Changed my mind" : "Actually, I'd use it"}</button></div>`;
+}
+const answerInterest = v => guarded(async () => { await post('/api/me/interest', {feature: 'cv_review', answer: v}); renderInterest() });
+
 // ---------------------------------------------------------------- CV check & skills (no AI — free)
 async function renderSkills(){
   $('#view').innerHTML = '<div class="card muted">Analysing…</div>';
@@ -246,6 +259,7 @@ async function renderSkills(){
         <div class="row"><span>${c.ok ? '✅' : '⚠️'}</span><b style="flex:1">${esc(c.label)}</b><span class="small muted">${c.points}/${c.max}</span></div>
         ${c.tip ? `<div class="small" style="margin:4px 0 0 28px">${esc(c.tip)}</div>` : ''}
         ${c.examples.length ? `<ul class="small muted" style="margin:4px 0 0 12px">${c.examples.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div></div>
+    <div class="card" id="cvr-interest"></div>
     <div class="card"><h3>📊 Skills employers ask for</h3>
       <p class="small muted">${g.enough_data ? `Based on <b>${g.jobs_analyzed}</b> jobs you matched${g.coverage != null ? ` — you cover on average <b>${g.coverage}%</b> of the skills they list` : ''}.`
         : `Based on ${g.jobs_analyzed} jobs so far — results get better as more matches arrive.`}</p>
@@ -268,6 +282,7 @@ async function renderSkills(){
     <div id="adSkills"></div></div></div>`;
   renderAd('sidebar_card', $('#adSkills'), 'card');
   loadSalary();
+  renderInterest();
 }
 async function loadSalary(){
   const d = await api('/api/me/salary-insights'), money = v => '$' + Number(v).toLocaleString();

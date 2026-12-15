@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS runs (
     started_at TEXT, finished_at TEXT, status TEXT, summary TEXT
 );
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS feature_interest (
+    user_id INTEGER NOT NULL, feature TEXT NOT NULL, answer INTEGER NOT NULL, updated_at TEXT,
+    PRIMARY KEY (user_id, feature)
+);
 CREATE TABLE IF NOT EXISTS ai_batches (
     name TEXT PRIMARY KEY, provider TEXT, model TEXT, created_at TEXT, finished_at TEXT,
     state TEXT, requests INTEGER, ok INTEGER DEFAULT 0, failed INTEGER DEFAULT 0, keys TEXT
@@ -258,7 +262,8 @@ def delete_user(user_id: int) -> None:
     for shot in (settings.DATA_DIR / "screenshots").glob(f"u{user_id}_*.png"):
         shot.unlink(missing_ok=True)
     with tx() as c:
-        for t in ("sessions", "profiles", "consents", "matches", "ai_usage", "talent_notes", "preferences", "subscriptions"):
+        for t in ("sessions", "profiles", "consents", "matches", "ai_usage", "talent_notes", "preferences", "subscriptions",
+                  "feature_interest"):
             c.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))
         c.execute("UPDATE jobs SET added_by=NULL WHERE added_by=?", (user_id,))
         c.execute("DELETE FROM users WHERE id=?", (user_id,))
@@ -902,3 +907,36 @@ def clear_ai_pending(match_ids: list[int]) -> None:
         return
     with tx() as c:
         c.executemany("UPDATE matches SET ai_pending=0 WHERE id=?", [(i,) for i in match_ids])
+
+
+# ================================================================== interest in features we may build next
+INTEREST_FEATURES = {"cv_review"}
+
+
+def set_interest(user_id: int, feature: str, answer: bool) -> None:
+    with tx() as c:
+        c.execute("""INSERT INTO feature_interest(user_id, feature, answer, updated_at) VALUES (?,?,?,?)
+                     ON CONFLICT(user_id, feature) DO UPDATE SET answer=excluded.answer, updated_at=excluded.updated_at""",
+                  (user_id, feature, int(bool(answer)), now()))
+
+
+def get_interest(user_id: int) -> dict:
+    with tx() as c:
+        return {r["feature"]: bool(r["answer"]) for r in
+                c.execute("SELECT feature, answer FROM feature_interest WHERE user_id=?", (user_id,))}
+
+
+def interest_summary(feature: str) -> dict:
+    """Counts only — no list of people. Talent-pool overlap uses current consents."""
+    with tx() as c:
+        yes, no = c.execute("SELECT COALESCE(SUM(answer=1),0), COALESCE(SUM(answer=0),0) FROM feature_interest WHERE feature=?",
+                            (feature,)).fetchone()
+        active = c.execute("""SELECT COUNT(*) FROM users WHERE replace(substr(COALESCE(last_active, last_login, created_at),1,19),'T',' ')
+                              >= datetime('now','-30 days')""").fetchone()[0]
+        yes_30 = c.execute("""SELECT COUNT(*) FROM feature_interest WHERE feature=? AND answer=1
+                              AND replace(substr(updated_at,1,19),'T',' ') >= datetime('now','-30 days')""", (feature,)).fetchone()[0]
+    pool = set(users_with_consent("talent_pool"))
+    with tx() as c:
+        yes_ids = [r[0] for r in c.execute("SELECT user_id FROM feature_interest WHERE feature=? AND answer=1", (feature,))]
+    return {"feature": feature, "yes": yes, "no": no, "yes_last_30_days": yes_30, "active_users_30_days": active,
+            "yes_in_talent_pool": sum(1 for i in yes_ids if i in pool)}
