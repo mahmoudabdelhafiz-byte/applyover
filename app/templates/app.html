@@ -8,7 +8,7 @@
   <a class="brand" href="/app"><img src="/static/brand/mark.svg" alt="" width="24" height="24" style="vertical-align:-5px;margin-right:8px">Apply<span>Over</span><small>by Barmageyat</small></a>
   <span id="extState" class="pill"></span><a id="planBadge" class="pill" style="cursor:pointer" onclick="go('plan')"></a><div class="sp"></div>
   <a id="adminLink" href="/admin" style="display:none">Admin</a>
-  <button class="ghost" id="btnRefresh" onclick="refreshJobs()">🔎 Find jobs now</button>
+  <button id="btnRefresh" onclick="refreshJobs()">🔎 Find jobs now</button>
   <a href="#" onclick="logout();return false" class="small">Sign out</a>
 </div>
 <main>
@@ -63,6 +63,32 @@ async function loadStats(){
   $('#extState').className = 'pill ' + (on ? 'ok' : '');
   $('#extState').textContent = on ? '🟢 Extension online' : seen === null ? '⚪ Extension not connected' : '⚪ Extension idle';
   $('#btnRefresh').disabled = s.refreshing; $('#btnRefresh').textContent = s.refreshing ? '⏳ Looking…' : '🔎 Find jobs now';
+  const was = window._refreshing; window._refreshing = s.refreshing; window._ready = s.ready;
+  if (was && !s.refreshing) {
+    window._searchedEmpty = !s.ready;
+    toast(s.ready ? `Found ${s.ready} matching job${s.ready === 1 ? '' : 's'} ✔` : 'Search finished');
+    if (tab === 'ready') render();
+  } else if (was !== undefined && was !== s.refreshing && tab === 'ready' && !s.ready) render();
+}
+
+function emptyReady(){
+  if (!ME.has_cv) return `<div class="card next"><h2>Start with your CV</h2><p class="muted">Upload it once. ApplyOver reads your skills and the roles you fit.</p>
+    <button class="big" onclick="go('profile')">Upload your CV</button></div>`;
+  if (window._refreshing) return `<div class="card next"><div class="spin" aria-hidden="true"></div><h2>Looking for jobs that match your CV…</h2>
+    <p class="muted">Checking job sites and scoring each job against your skills. This usually takes 1 to 3 minutes. You can stay on this page; matches appear here by themselves.</p></div>`;
+  if (window._searchedEmpty) return `<div class="card next"><h2>No strong matches yet</h2>
+    <p class="muted">We searched, but nothing scored high enough for your CV today. A few changes usually help:</p>
+    <ul class="small" style="text-align:left;max-width:520px;margin:0 auto 18px;line-height:1.8">
+      <li>Add more job titles you'd accept, or include <b>Remote</b> in locations (<a href="#" onclick="go('profile');return false">Profile &amp; CV</a>)</li>
+      <li>Lower the <b>minimum match score</b> in Profile &amp; CV, or look in the <a href="#" onclick="go('low');return false">Low match</a> tab</li>
+      ${ME.has_preferences ? '' : `<li><a href="#" onclick="openQuestionnaire();return false">Answer 6 quick questions</a> (role, country, salary)</li>`}</ul>
+    <button class="big" onclick="refreshJobs()">🔎 Search again</button>
+    <p class="small muted" style="margin-top:12px">New jobs are added every night, and we'll match them automatically.</p></div>`;
+  return `<div class="card next"><h2>Your CV is ready. Let's find your jobs.</h2>
+    <p class="muted">ApplyOver searches job sites in the Gulf, Egypt and remote roles, scores each job against your skills, and shows you the best matches to review.</p>
+    <button class="big" onclick="refreshJobs()">🔎 Find matching jobs</button>
+    ${ME.has_preferences ? '' : `<p class="small" style="margin-top:12px">Tip: <a href="#" onclick="openQuestionnaire();return false">answer 6 quick questions</a> first (role, country, salary) for better matches.</p>`}
+    <p class="small muted" style="margin-top:8px">New matches also arrive automatically every night.</p></div>`;
 }
 
 async function render(){
@@ -72,8 +98,8 @@ async function render(){
   if (tab === 'settings') return renderSettings();
   const t = TABS.find(x => x.id === tab), q = $('#q')?.value || '';
   const rows = await api(`/api/matches?status=${t.status}&q=${encodeURIComponent(q)}`);
-  const bulk = ['ready','low'].includes(tab);
-  $('#view').innerHTML = `
+  const bulk = ['ready','low'].includes(tab) && rows.length > 0;
+  $('#view').innerHTML = (tab === 'ready' && !rows.length && !q) ? emptyReady() : `
     <div class="toolbar"><input id="q" placeholder="Filter by title, company, location…" value="${esc(q)}" onkeydown="if(event.key==='Enter')render()" style="max-width:340px">
       ${bulk ? `<button class="ok" onclick="approveSel()">✅ Approve selected</button><button class="ghost" onclick="rejectSel()">Skip selected</button>` : ''}
       <span class="muted small" style="margin-left:auto">${rows.length} jobs</span></div>
@@ -86,7 +112,7 @@ async function render(){
         <td class="small">${esc(j.location)} ${j.remote?'<span class="pill">remote</span>':''}</td>
         <td><span class="pill">${esc(j.apply_type)}</span></td>
         ${tab==='queue'?`<td><span class="pill ${j.status==='needs_you'?'warn':''}">${esc(j.status.replace('_',' '))}</span><div class="small muted">${esc(j.error||'')}</div></td>`:''}</tr>` }).join('')}
-      </tbody></table>` : `<div class="card muted">${tab==='ready' ? (ME.has_cv ? 'No new matches yet — they arrive every morning, or press <b>Find jobs now</b>.' : 'Start by uploading your CV in <b>Profile & CV</b>.') : 'Nothing here yet.'}</div>`}`;
+      </tbody></table>` : (tab==='ready' ? emptyReady() : `<div class="card muted">Nothing here yet.</div>`)}`;
 }
 function toggleAll(cb){ $$('tbody input[type=checkbox]').forEach(x => { x.checked = cb.checked; x.dispatchEvent(new Event('change')) }) }
 const approveSel = () => guarded(async () => { if (!selected.size) return toast('Select jobs first');
@@ -217,6 +243,7 @@ const saveQuestionnaire = () => guarded(async () => {
     current_country: $('#q_cur').value, salary_amount: $('#q_sal').value, salary_currency: $('#q_ccy').value, salary_period: $('#q_per').value,
     availability: $('#q_avail').value, relocate: $('#q_rel').value});
   closeModal(); toast('Thanks — your matches will now follow these preferences'); await loadMe(); if (tab === 'profile') renderProfile();
+  autoFirstSearch();
 });
 async function loadAnswers(){
   window._ans = await api('/api/me/answers');
@@ -311,7 +338,8 @@ const uploadCv = () => guarded(async () => {
   const fd = new FormData(); fd.append('file', f); toast('Analysing your CV…');
   const r = await fetch('/api/me/cv', {method:'POST', body: fd}); const d = await r.json();
   if (!r.ok) return toast(d.detail || 'Upload failed');
-  toast('CV analysed ✔'); await loadMe(); renderProfile(); if (!ME.has_preferences) setTimeout(openQuestionnaire, 600);
+  toast('CV analysed ✔'); await loadMe(); renderProfile();
+  if (!ME.has_preferences) setTimeout(openQuestionnaire, 600); else autoFirstSearch();
 });
 const saveProfile = () => guarded(async () => {
   const p = {...window._p};
@@ -475,7 +503,15 @@ const deleteAccount = () => guarded(async () => {
   await post('/api/me/delete', {password: pw}); location.href = '/';
 });
 
-const refreshJobs = () => guarded(async () => { const r = await post('/api/me/refresh'); toast(r.started ? 'Looking for matches… they appear here shortly' : r.message); loadStats() });
+const refreshJobs = () => guarded(async () => {
+  const r = await post('/api/me/refresh');
+  if (!r.started) return toast(r.message);
+  window._refreshing = true; if (tab !== 'ready') go('ready'); else render();
+  toast('Looking for matches… they appear here shortly'); loadStats();
+});
+// first search starts by itself once we know the CV (and, when answered, the preferences)
+const autoFirstSearch = async () => { const s = await api('/api/me/stats');
+  if (ME.has_cv && !s.refreshing && !(s.ready + s.approved + s.applying + s.needs_you + s.applied)) refreshJobs() };
 async function refreshAll(){ await loadStats(); if (!['profile','settings','skills','plan'].includes(tab)) render() }
 
 (async () => {
@@ -484,7 +520,7 @@ async function refreshAll(){ await loadStats(); if (!['profile','settings','skil
   if (location.hash === '#settings' || new URLSearchParams(location.search).get('ext')) tab = 'settings';
   if (new URLSearchParams(location.search).get('welcome')) toast('Welcome! Start by uploading your CV.');
   renderTabs(); await loadStats(); render(); renderAd('dashboard_banner', $('#adBanner'));
-  setInterval(() => { loadStats(); if (['queue'].includes(tab) && !$('#drawer').classList.contains('open')) render() }, 10000);
+  setInterval(() => { loadStats(); if (['queue'].includes(tab) && !$('#drawer').classList.contains('open')) render() }, 6000);
 })();
 </script>
 </body>
