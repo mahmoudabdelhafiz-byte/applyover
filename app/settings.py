@@ -34,7 +34,7 @@ DEFAULT_CONFIG = {
     },
     "sources": {
         "remotive": True, "remoteok": True, "arbeitnow": True, "jobicy": True,
-        "adzuna": False, "jooble": False,
+        "adzuna": False, "jooble": True,
         "greenhouse": True, "lever": True, "ashby": True, "workable": True,
         "linkedin": False,
     },

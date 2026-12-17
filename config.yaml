@@ -41,7 +41,7 @@ sources:
   arbeitnow: true
   jobicy: true
   adzuna: false      # free key in .env
-  jooble: false      # free key in .env — good Gulf coverage
+  jooble: true       # runs only when JOOBLE_API_KEY is set (free key: jooble.org/api/about) — main Gulf source
   greenhouse: true   # uses target_companies below
   lever: true
   ashby: true
