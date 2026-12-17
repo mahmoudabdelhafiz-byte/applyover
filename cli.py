@@ -1,6 +1,7 @@
 """Command-line tasks (cron on the VPS or cPanel).
 
     python cli.py check              # test the server setup (run once after uploading)
+    python cli.py stats [email]      # job pool, matches and recent runs (add an email for one user's top matches)
     python cli.py build-extension    # zip the extension for the Chrome Web Store and the dashboard download
     python cli.py search             # fetch the shared job pool for all active users   (daily)
     python cli.py match              # create per-user matches from new pool jobs        (after search)
@@ -85,6 +86,36 @@ def create_admin(email: str) -> None:
 def main(argv: list[str]) -> None:
     cmd = argv[1] if len(argv) > 1 else "all"
     db.init_db()
+    if cmd == "stats":
+        # quick health view of the job pool and matching (optionally for one user: python cli.py stats you@x.com)
+        def rows(sql, *a):
+            with db.tx() as c:
+                return [tuple(r) for r in c.execute(sql, a).fetchall()]
+        print("Jobs by source (total / added last 7 days):")
+        for src, n, recent in rows("""SELECT source, COUNT(*), SUM(replace(substr(created_at,1,19),'T',' ') >= datetime('now','-7 days'))
+                                       FROM jobs GROUP BY source ORDER BY 2 DESC"""):
+            print(f"  {src:<12} {n:>6}  {recent or 0:>6}")
+        uid = None
+        if len(sys.argv) > 2:
+            u = db.get_user_by_email(sys.argv[2])
+            if not u:
+                print(f"No user {sys.argv[2]}")
+                return
+            uid = u["id"]
+        where, args = ("WHERE user_id=?", (uid,)) if uid else ("", ())
+        print("\nMatches by status" + (f" for {sys.argv[2]}" if uid else " (all users)") + ":")
+        for st, n in rows(f"SELECT status, COUNT(*) FROM matches {where} GROUP BY status ORDER BY 2 DESC", *args):
+            print(f"  {st:<12} {n:>6}")
+        if uid:
+            print("\nTop scored jobs for this user:")
+            for t, co, sc, st in rows("""SELECT j.title, j.company, m.score, m.status FROM matches m JOIN jobs j ON j.id=m.job_id
+                                         WHERE m.user_id=? ORDER BY m.score DESC LIMIT 10""", uid):
+                print(f"  {sc or 0:>5.0f}  {st:<10} {(t or '')[:50]} | {(co or '')[:30]}")
+        print("\nLast runs:")
+        for kind, st, at, summ in rows("SELECT kind, status, started_at, substr(summary,1,160) FROM runs ORDER BY id DESC LIMIT 8"):
+            print(f"  {(at or '')[:16]}  {kind:<8} {st or '':<8} {summ or ''}")
+        print(f"\nAI calls today: {db.ai_calls_global_today()}")
+        return
     if cmd == "build-extension":
         import json as _j
         import zipfile
