@@ -152,3 +152,29 @@ def manifest() -> dict:
                       {"src": "/static/brand/icon-512.png", "sizes": "512x512", "type": "image/png"},
                       {"src": "/static/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
                        "purpose": "maskable"}]}
+
+
+# ------------------------------------------------------------------ cache busting for CSS/JS
+# Static files are cached by browsers for a long time, so after an update people could keep the old
+# CSS/JS. Every page links them with ?v=<content hash>, which changes whenever the file changes.
+import hashlib as _hashlib
+import re as _re
+from pathlib import Path as _Path
+
+_STATIC = _Path(__file__).parent / "static"
+_ASSET_RE = _re.compile(r'(/static/[A-Za-z0-9_./-]+\.(?:css|js))(?=["\'])')
+_versions: dict[str, str] = {}
+
+
+def _version(path: str) -> str:
+    if path not in _versions:
+        f = _STATIC / path[len("/static/"):]
+        try:
+            _versions[path] = _hashlib.sha1(f.read_bytes()).hexdigest()[:10]
+        except OSError:
+            _versions[path] = "0"
+    return _versions[path]
+
+
+def bust(html: str) -> str:
+    return _ASSET_RE.sub(lambda m: f"{m.group(1)}?v={_version(m.group(1))}", html)

@@ -65,3 +65,15 @@ def test_crawl_files_and_private_pages():
     r = c.get("/no-such-page", headers={"accept": "text/html"})
     assert r.status_code == 404 and "noindex" in r.text
     assert c.get("/guides/no-such-guide").status_code == 404
+
+
+def test_static_assets_are_versioned():
+    from app.main import app
+    from fastapi.testclient import TestClient
+    import re
+    c = TestClient(app)
+    for path in ("/", "/pricing", "/privacy", "/login", "/app"):
+        html = c.get(path).text
+        refs = re.findall(r'/static/[\w./-]+\.(?:css|js)[^"\']*', html)
+        assert refs, path
+        assert all("?v=" in r for r in refs), (path, refs)

@@ -91,7 +91,7 @@ def page(name: str, **repl) -> HTMLResponse:
         repl["HEAD"] = seo.head(t, d, pth, noindex=noidx)
     for k, v in repl.items():
         html = html.replace("{{" + k + "}}", v)
-    return HTMLResponse(html)
+    return HTMLResponse(seo.bust(html))
 
 
 def spawn(*args: str) -> None:
@@ -297,7 +297,8 @@ def _legal(doc: str, head: str) -> HTMLResponse:
     other = "terms" if doc == "privacy" else "privacy"
     html = re.sub(rf'<div class="doc card" id="{other}">.*?</div>\s*(?=<div class="doc card"|<script)', "", html, flags=re.S)
     html = re.sub(r"<script>\s*const doc = .*?</script>", "", html, flags=re.S)
-    return HTMLResponse(html)
+    from . import seo
+    return HTMLResponse(seo.bust(html))
 
 
 @app.get("/verify", response_class=HTMLResponse)

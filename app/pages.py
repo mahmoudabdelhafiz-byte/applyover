@@ -26,7 +26,7 @@ def _shell(lang: str, head: str, body: str, alt_href: str | None, scripts: str =
     other = "en" if lang == "ar" else "ar"
     switch = (f'<a href="{alt_href}" hreflang="{other}" lang="{other}">{"English" if lang == "ar" else "العربية"}</a>'
               if alt_href else "")
-    return f"""<!DOCTYPE html>
+    return seo.bust(f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{"rtl" if lang == "ar" else "ltr"}">
 <head>
 <meta charset="utf-8">
@@ -52,7 +52,7 @@ def _shell(lang: str, head: str, body: str, alt_href: str | None, scripts: str =
 <script>document.querySelectorAll('[data-year]').forEach(x=>x.textContent=new Date().getFullYear())</script>
 {scripts}
 </body>
-</html>"""
+</html>""")
 
 
 def _demo(lang: str) -> str:
